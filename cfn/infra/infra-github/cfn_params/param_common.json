@@ -1,0 +1,7 @@
+{
+  "Parameters": {
+    "GitHubRepository": "Ryo-Suzukii/AWS-GameServers",
+    "DeployBranch": "main",
+    "CreateOidcProvider": "true"
+  }
+}

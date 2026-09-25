@@ -66,6 +66,7 @@ function deploy() {
         sam deploy \
             --stack-name "${EnvironmentName:?}"-"${AppName:?}" \
             --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
             --parameter-overrides "$_PARAMS" \
             --region "${DeployRegion:?}" \
             --profile "${Profile:?}" \
@@ -76,6 +77,7 @@ function deploy() {
         sam deploy \
             --stack-name "${EnvironmentName:?}"-"${AppName:?}" \
             --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
             --parameter-overrides "$_PARAMS" \
             --region "${DeployRegion:?}" \
             --profile "${Profile:?}" \

@@ -1,0 +1,73 @@
+name: deploy
+
+# main にマージ（push）されたらゲーム用スタックをデプロイする
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      # dev|stg|prd（リポジトリの Variables で DEPLOY_ENVIRONMENT を設定すると上書きできる）
+      DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT || 'prd' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check parameters
+        run: |
+          if [ -z "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ]; then
+            echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is not set (see doc/game.md)"
+            exit 1
+          fi
+          if grep -rl --include='*.json' -e 'example\.com' -e 'Z0000000000000000000' cfn/game; then
+            echo "::error::Placeholder values remain in the files above (see doc/game.md)"
+            exit 1
+          fi
+
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-1
+
+      # deploy.sh は --profile <ProfilePrefix>_<env> を使うので、取得した一時認証情報をそのプロファイル名で登録する
+      - name: Configure AWS profile
+        run: |
+          profile="$(jq -r .Exports.ProfilePrefix env_params/env.json)_${DEPLOY_ENVIRONMENT}"
+          aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID" --profile "$profile"
+          aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY" --profile "$profile"
+          aws configure set aws_session_token "$AWS_SESSION_TOKEN" --profile "$profile"
+
+      - name: Deploy game-network
+        working-directory: cfn/game/game-network
+        run: ./deploy.sh "$DEPLOY_ENVIRONMENT"
+
+      - name: Deploy game-dns
+        working-directory: cfn/game/game-dns
+        run: ./deploy.sh "$DEPLOY_ENVIRONMENT" use1
+
+      - name: Deploy game servers
+        run: |
+          for dir in cfn/game/game-*/; do
+            name=$(basename "$dir")
+            case "$name" in
+              game-network | game-dns) continue ;;
+            esac
+            echo "::group::$name"
+            (cd "$dir" && ./deploy.sh "$DEPLOY_ENVIRONMENT")
+            echo "::endgroup::"
+          done

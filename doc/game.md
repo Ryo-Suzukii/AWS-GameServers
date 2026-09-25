@@ -89,6 +89,38 @@ cd /path/to/cfn/game/game-minecraft
 > この間にワールド生成が進み、無通信で 30 分後に自動停止する。その後は `mc.game.example.com` への接続で起動する。
 > すぐに使いたい場合は、一度手動で停止してから接続する。
 
+## 自動デプロイ（GitHub Actions）
+
+main ブランチにマージされると [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) が
+`game-network` → `game-dns` → `game-*`（ゲームサーバー全て）の順にデプロイする。変更の無いスタックはスキップされる。
+
+初回のみ、以下を手動で行う。
+
+1. `cfn/game/*/cfn_params/**/param_common.json` の `example.com` / `Z0000000000000000000` を実際の値にする
+   （残っているとワークフローは失敗する）。`HostedZoneId` が必要なので、**`game-dns` だけは先に手動でデプロイ**しておく
+2. `cfn/infra/infra-github/cfn_params/param_common.json` を確認し、デプロイ用ロールを作成する
+
+   ```shell
+   cd /path/to/cfn/infra/infra-github
+   ./deploy.sh prd
+   ```
+
+   - アカウントに GitHub の OIDC プロバイダが既にある場合は `CreateOidcProvider` を `false` にする
+   - ロールは `main` ブランチのワークフローからのみ引き受けられる。権限は PowerUserAccess と、ゲーム用スタックのロールに限定した IAM 操作
+
+3. GitHub リポジトリの Settings → Secrets and variables → Actions → Variables に登録する
+
+   | Name                 | Value                                         |
+   | -------------------- | --------------------------------------------- |
+   | `AWS_DEPLOY_ROLE_ARN`| 手順 2 の出力 `DeployRoleArn`                 |
+   | `DEPLOY_ENVIRONMENT` | 省略時 `prd`。`dev` / `stg` にする場合に設定 |
+
+`infra-github` 自体はワークフローからは更新しない（自分の権限を書き換えられないようにするため）。変更時は手動でデプロイする。
+
+> [!NOTE]
+> AMI は最新の Amazon Linux 2023 を参照しているため、新しい AMI が出た後のデプロイではインスタンスが置換される
+> （ワールドデータは引き継がれる）。置換後のインスタンスは起動状態になり、無通信なら 30 分後に停止する。
+
 ## ゲームを追加する
 
 ```shell

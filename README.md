@@ -20,6 +20,7 @@
 │   ├── infra
 │   │   ├── infra-buckup                           ... バックアップ
 │   │   ├── infra-cicd                             ... CI-CD
+│   │   ├── infra-github                           ... GitHub Actions用デプロイロール(OIDC)
 │   │   ├── infra-resource                         ... 外部認証情報
 │   │   └── infra-security                         ... 共通IAM/セキュリティグループ
 │   ├── layer
@@ -64,13 +65,7 @@
 
 ## Reference
 
-.github/workflows にある GitHub Actions を利用するには追加の設定が必要なので、利用する場合は下記を参照。
-利用しない場合は workflow のファイルを削除するように。
-
-- [NCPD-GitHub-Actions](https://github.com/weathernews/NCPD-GitHub-Actions)
-- [NCPD-GitHub-Actions-Close-Issues](https://github.com/weathernews/NCPD-GitHub-Actions-Close-Issues)
-- [NCPD-GitHub-Actions-Make-Release](https://github.com/weathernews/NCPD-GitHub-Actions-Make-Release)
-- [NCPD-GitHub-Actions-Update-Develop-Branches](https://github.com/weathernews/NCPD-GitHub-Actions-Update-Develop-Branches)
+main ブランチへのマージ時に `.github/workflows/deploy.yml` がゲーム用スタックを自動デプロイする。設定手順は [Game Server](./doc/game.md#自動デプロイgithub-actions) を参照。
 
 NCPD-Template の概要については NCPD の[研修資料](https://github.com/weathernews/NCPD-PW-Training/tree/main/PW40/post-assignment/ncpd-template)も参照。
 

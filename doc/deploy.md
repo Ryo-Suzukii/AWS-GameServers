@@ -172,6 +172,7 @@ cd /path/to/cfn/store/store-data
 | game     | game-network    | ane1      |
 | infra    | infra-backup    | ane1      |
 | infra    | infra-cicd      | ane1      |
+| infra    | infra-github    | ane1      |
 | infra    | infra-resource  | ane1/use1 |
 | infra    | infra-security  | ane1      |
 | layer    | layer-python313 | ane1      |
