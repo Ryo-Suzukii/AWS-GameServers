@@ -1,0 +1,158 @@
+# Game Server
+
+使うときだけ起動し、誰もいなくなったら自動停止するゲームサーバー。
+ゲーム本体はコンテナで動かすため、イメージ・ポート・環境変数を差し替えれば別のゲームにも対応できる。
+
+## 構成
+
+```txt
+                         ┌──────────────── us-east-1 (game-dns) ────────────────┐
+[プレイヤー]              │ Route 53 ホストゾーン (game.example.com)              │
+   │ ① mc.game.example.com を名前解決 ─▶ クエリログ ─▶ CloudWatch Logs ─▶ Wake Lambda
+   │                     └──────────────────────────────────────────────┬───────┘
+   │                                                                     │ ② 停止中なら StartInstances
+   │                     ┌──────────── ap-northeast-1 (game-<ゲーム名>) ─▼───────┐
+   │                     │ EC2 (パブリックサブネット / NAT なし)                  │
+   └──③ 再接続 ─────────▶│   └ docker: ゲームサーバーコンテナ                    │
+                         │   └ データ用 EBS (/data)  ─ DLM で日次スナップショット │
+                         │ EventBridge (running/stopping) ─▶ DNS Lambda           │
+                         │   └ A レコードをパブリック IP ⇔ 127.0.0.1 に書き換え   │
+                         │ CloudWatch Alarm (受信パケットが少ない状態が 30 分) ─▶ 停止│
+                         └────────────────────────────────────────────────────────┘
+```
+
+| Category | Name             | Region | 内容                                                           |
+| -------- | ---------------- | ------ | -------------------------------------------------------------- |
+| game     | game-network     | ane1   | VPC / パブリックサブネット / IGW（全ゲーム共通）               |
+| game     | game-dns         | use1   | ホストゾーン / クエリログ / Wake Lambda（全ゲーム共通）        |
+| game     | game-<ゲーム名>  | ane1   | EC2 / EBS / SG / DNS 更新 / 自動停止 / バックアップ（1 ゲーム 1 スタック） |
+
+ゲームごとのスタックは共通テンプレート [`template/game/game-server.yaml`](../template/game/game-server.yaml) をシンボリックリンクで参照し、差分は `cfn_params/param_common.json` だけで表現する。
+
+### 起動の流れ（Wake on DNS）
+
+1. 停止中の A レコードは `127.0.0.1` を返すので、最初の接続はすぐに失敗する
+2. その名前解決がクエリログ経由で Wake Lambda に届き、インスタンスが起動する
+3. 起動すると DNS Lambda が A レコードをパブリック IP に書き換える（TTL 30 秒）
+4. **1〜2 分ほど待ってから再接続すると入れる**
+
+> [!NOTE]
+> 最初の接続でそのまま入ることはできない。接続を保持したまま起動を待つには常時稼働のプロキシが必要で、
+> 月額が増えるうえに、ゲームごとのプロトコル対応も必要になる（UDP のゲームでは実質不可能）。
+> この構成は TCP/UDP やゲームの種類を問わず、常時稼働するリソースなしで動く方式を採っている。
+
+- 一部の DNS リゾルバーは TTL を無視して長めにキャッシュするため、反映が遅れることがある
+- 名前解決だけで起動するので、第三者が偶然問い合わせても起動する。その場合も 30 分後に自動停止する（1 回あたり数円程度）
+
+## デプロイ
+
+### 0. 共通パラメータ
+
+`env_params/env.json` の `Project` や `ProfilePrefix` を自分の環境に合わせる（[deploy.md](./deploy.md) 参照）。
+
+### 1. ネットワーク
+
+```shell
+cd /path/to/cfn/game/game-network
+./deploy.sh (dev|stg|prd)
+```
+
+### 2. DNS（us-east-1）
+
+`cfn/game/game-dns/cfn_params/use1/param_common.json` を編集する。
+
+| Key                | 例                 | 説明                                                                         |
+| ------------------ | ------------------ | ---------------------------------------------------------------------------- |
+| ZoneName           | `game.example.com` | ゲーム専用のサブドメイン。独自ドメインの下に切る                             |
+| ParentHostedZoneId | `Z0123...`         | 親ドメインが同じアカウントの Route 53 にあれば指定（NS 委任を自動作成）。無ければ空 |
+| TargetRegion       | `ap-northeast-1`   | ゲームサーバーのリージョン                                                   |
+
+```shell
+cd /path/to/cfn/game/game-dns
+./deploy.sh (dev|stg|prd) use1
+```
+
+親ドメインが Route 53 以外（お名前.com / Cloudflare など）にある場合は、出力 `NameServers` の 4 つを
+親ドメイン側に `game` の NS レコードとして登録する。出力 `HostedZoneId` は次の手順で使う。
+
+### 3. ゲームサーバー
+
+`cfn/game/game-minecraft/cfn_params/param_common.json` の `ZoneName` と `HostedZoneId` を手順 2 の値にする。
+
+```shell
+cd /path/to/cfn/game/game-minecraft
+./deploy.sh (dev|stg|prd)
+```
+
+> [!IMPORTANT]
+> 初回デプロイ時はインスタンスの起動が DNS 更新の仕組みより先に終わるため、A レコードは `127.0.0.1` のままになる。
+> この間にワールド生成が進み、無通信で 30 分後に自動停止する。その後は `mc.game.example.com` への接続で起動する。
+> すぐに使いたい場合は、一度手動で停止してから接続する。
+
+## ゲームを追加する
+
+```shell
+cd /path/to/cfn/game
+cp -a game-minecraft game-<ゲーム名>   # template.yaml はシンボリックリンクのまま
+vi game-<ゲーム名>/cfn_params/param_common.json
+cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
+```
+
+| Key                  | 説明                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| Hostname             | 接続先は `<Hostname>.<ZoneName>`。ゲームごとに変える                                   |
+| InstanceType         | Graviton（`t4g` / `m7g`）が最安。x86 専用のゲームは `t3a` / `m6a` など                 |
+| ImageId              | x86 の場合は `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64`   |
+| DataVolumeSize       | ワールドデータ + コンテナイメージ（GiB）                                               |
+| GameImage            | ゲームサーバーのコンテナイメージ                                                       |
+| GameEnv              | コンテナの環境変数（カンマ区切り、値に空白とカンマは使えない）                         |
+| GameDataPath         | コンテナ内のデータディレクトリ                                                         |
+| GamePortFrom / To    | 公開ポートの範囲                                                                       |
+| GameProtocol         | `tcp` / `udp` / `both`                                                                 |
+| IdlePacketsThreshold | 5 分間の受信パケット数がこれ未満なら無通信とみなす（既定 1500）                        |
+| IdleEvaluationPeriods| 無通信が何回（× 5 分）続いたら停止するか（既定 6 = 30 分）                             |
+| BackupRetainCount    | スナップショットの保持世代（既定 7）                                                   |
+
+主なゲームの設定例（Minecraft 以外は未検証。イメージのドキュメントでポートや必要メモリを確認すること）
+
+| ゲーム            | GameImage                            | Port                | Arch   | GameDataPath | 目安          |
+| ----------------- | ------------------------------------ | ------------------- | ------ | ------------ | ------------- |
+| Minecraft Java    | `itzg/minecraft-server`              | 25565/tcp           | arm64  | `/data`      | t4g.medium    |
+| Minecraft Bedrock | `itzg/minecraft-bedrock-server`      | 19132/udp           | x86_64 | `/data`      | t3a.medium    |
+| Valheim           | `lloesche/valheim-server`            | 2456-2457/udp       | x86_64 | `/config`    | t3a.large     |
+| Palworld          | `thijsvanloef/palworld-server-docker`| 8211/udp            | x86_64 | `/palworld`  | 16GB 以上     |
+
+## 運用
+
+- サーバーへのログイン: SSH は開けていない。Session Manager を使う
+
+  ```shell
+  aws ssm start-session --target <InstanceId> --profile <profile>
+  sudo journalctl -u game -f        # ゲームのログ
+  sudo systemctl restart game       # 再起動（イメージの更新もここで行われる）
+  ```
+
+- 設定変更: `GameImage` / `GameEnv` は SSM パラメータに入っており、次回起動時（または `systemctl restart game`）に反映される。
+  インスタンスは置換されない
+- ワールドデータ: データ用 EBS の `/data/game`。インスタンスが置換されてもボリュームは引き継がれ、
+  スタックを削除した場合もスナップショットが残る
+- 自動停止の調整: 停止しない、またはプレイ中に止まる場合は、CloudWatch で `NetworkPacketsIn` の実測値を見て
+  `IdlePacketsThreshold` を調整する
+- スタックの削除: **インスタンスを停止してから**削除する（A レコードの値が CloudFormation の管理値に戻っている必要があるため）
+
+## 料金の目安（東京、Minecraft / t4g.medium、1 日 4 時間 = 月 120 時間）
+
+| 項目                            | 月額      |
+| ------------------------------- | --------- |
+| EC2 t4g.medium オンデマンド     | 約 5.2 ドル |
+| パブリック IPv4（起動中のみ）   | 約 0.6 ドル |
+| EBS gp3 18GiB（ルート 8 + データ 10） | 約 1.7 ドル |
+| スナップショット（増分）        | 約 0.3 ドル |
+| Route 53 ホストゾーン           | 0.5 ドル  |
+| Lambda / CloudWatch / クエリログ | ほぼ 0   |
+| **合計**                        | **約 8 ドル** |
+
+- NAT Gateway / ロードバランサー / Elastic IP は使っていない（使うと月 20〜45 ドル増える）
+- t4g は CPU クレジットが無制限モードで、ベースラインを長時間超えると追加課金がある
+- スポットインスタンスは採用していない。停止・起動できる永続スポットリクエストは、CloudFormation でインスタンスを
+  置換・削除したときにリクエストが残って再起動する問題がある。自動停止で稼働時間が短いため、節約できる額も月 3 ドル程度にとどまる

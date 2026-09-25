@@ -1,0 +1,7 @@
+{
+  "Parameters": {
+    "ZoneName": "game.example.com",
+    "ParentHostedZoneId": "",
+    "TargetRegion": "ap-northeast-1"
+  }
+}

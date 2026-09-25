@@ -13,6 +13,10 @@
 │   │   ├── alert-chatbot                          ... Chatbot
 │   │   ├── alert-slack                            ... Slack通知(CloudWatch Logs)
 │   │   └── alert-topic                            ... Slack通知(CloudWatch Alarm)
+│   ├── game
+│   │   ├── game-dns                               ... ゲーム用ホストゾーン/DNS問い合わせによる自動起動(us-east-1)
+│   │   ├── game-minecraft                         ... ゲームサーバー(Minecraft)
+│   │   └── game-network                           ... ゲーム用VPC
 │   ├── infra
 │   │   ├── infra-buckup                           ... バックアップ
 │   │   ├── infra-cicd                             ... CI-CD
@@ -24,11 +28,14 @@
 │   │   └── store-data                             ... データDB
 │   └── tmpl                                       ... サンプル
 ├── doc
-│   └── deploy.md                                  ... デプロイ手順書
+│   ├── deploy.md                                  ... デプロイ手順書
+│   └── game.md                                    ... ゲームサーバーの構成・デプロイ手順
 ├── env_params
 │   ├── env.json                                   ... 共通パラメータ
 │   └── env_common.sh                              ... 共通シェル
 ├── template
+│   ├── game
+│   │   └── game-server.yaml                       ... ゲームサーバー共通テンプレート
 │   ├── architectures
 │   │   └── arm64
 │   │       ├── lambda
@@ -52,6 +59,8 @@
 ```
 
 ## [Deploy Procedure](./doc/deploy.md)
+
+## [Game Server](./doc/game.md)
 
 ## Reference
 

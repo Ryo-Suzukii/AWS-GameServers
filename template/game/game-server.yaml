@@ -1,0 +1,575 @@
+AWSTemplateFormatVersion: 2010-09-09
+Transform:
+  - AWS::Serverless-2016-10-31
+  - AWS::LanguageExtensions
+
+Description: >-
+  コンテナで動くゲームサーバー 1 台分（EC2 + データ用 EBS + DNS 更新 + 無通信時の自動停止 + 日次スナップショット）。
+  cfn/game/game-<ゲーム名>/template.yaml からシンボリックリンクで参照し、ゲームごとの差分はパラメータで表現する。
+
+Parameters:
+  Region:
+    Type: String
+
+  EnvironmentPrefix:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  InfraName:
+    Type: String
+
+  CategoryName:
+    Type: String
+
+  AppName:
+    Type: String
+
+  # ---------------------------------------------------------------------------
+  # DNS
+  # ---------------------------------------------------------------------------
+  ZoneName:
+    Type: String
+    Description: game-dns で作成したゾーン名（例 game.example.com）
+
+  HostedZoneId:
+    Type: String
+    Description: game-dns の出力 HostedZoneId
+
+  Hostname:
+    Type: String
+    Description: 接続先は <Hostname>.<ZoneName> になる（例 mc）
+
+  DnsTtl:
+    Type: Number
+    Default: 30
+
+  PlaceholderIp:
+    Type: String
+    Default: 127.0.0.1
+    Description: 停止中に返す IP。即座に接続拒否になるので再接続を促せる
+
+  # ---------------------------------------------------------------------------
+  # Instance
+  # ---------------------------------------------------------------------------
+  InstanceType:
+    Type: String
+    Default: t4g.medium
+
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+    Description: x86 専用のゲームは /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 と x86 のインスタンスタイプを指定する
+
+  DataVolumeSize:
+    Type: Number
+    Default: 10
+    Description: ワールドデータとコンテナイメージを置く EBS（GiB）
+
+  # ---------------------------------------------------------------------------
+  # Game
+  # ---------------------------------------------------------------------------
+  GameImage:
+    Type: String
+    Description: ゲームサーバーのコンテナイメージ
+
+  GameEnv:
+    Type: String
+    Default: ""
+    Description: コンテナの環境変数をカンマ区切りで指定（例 EULA=TRUE,MEMORY=3G）。値に空白・カンマは使えない
+
+  GameDataPath:
+    Type: String
+    Default: /data
+    Description: コンテナ内のデータディレクトリ（EBS の /data/game がマウントされる）
+
+  GamePortFrom:
+    Type: Number
+
+  GamePortTo:
+    Type: Number
+
+  GameProtocol:
+    Type: String
+    AllowedValues:
+      - tcp
+      - udp
+      - both
+
+  # ---------------------------------------------------------------------------
+  # Auto stop / Backup
+  # ---------------------------------------------------------------------------
+  IdlePacketsThreshold:
+    Type: Number
+    Default: 1500
+    Description: 5 分間の受信パケット数がこれを下回ると無通信とみなす
+
+  IdleEvaluationPeriods:
+    Type: Number
+    Default: 6
+    Description: 無通信が何回（x 5 分）続いたら停止するか
+
+  BackupRetainCount:
+    Type: Number
+    Default: 7
+
+Conditions:
+  AllowTcp: !Not
+    - !Equals
+      - !Ref GameProtocol
+      - udp
+  AllowUdp: !Not
+    - !Equals
+      - !Ref GameProtocol
+      - tcp
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # Network
+  # ---------------------------------------------------------------------------
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub ${EnvironmentName}-${AppName}
+      VpcId: !ImportValue
+        Fn::Sub: ${EnvironmentName}-game-network-Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-${AppName}
+
+  SecurityGroupIngressTcp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AllowTcp
+    Properties:
+      GroupId: !Ref SecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref GamePortFrom
+      ToPort: !Ref GamePortTo
+      CidrIp: 0.0.0.0/0
+
+  SecurityGroupIngressUdp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AllowUdp
+    Properties:
+      GroupId: !Ref SecurityGroup
+      IpProtocol: udp
+      FromPort: !Ref GamePortFrom
+      ToPort: !Ref GamePortTo
+      CidrIp: 0.0.0.0/0
+
+  # ---------------------------------------------------------------------------
+  # Game config（インスタンス起動のたびに読み込むので、変更してもインスタンスは置換されない）
+  # ---------------------------------------------------------------------------
+  GameImageParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${EnvironmentName}/${AppName}/image
+      Type: String
+      Value: !Ref GameImage
+
+  GameEnvParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${EnvironmentName}/${AppName}/env
+      Type: String
+      Value: !Join
+        - "\n"
+        - !Split
+          - ","
+          - !Sub "# managed by CloudFormation,${GameEnv}"
+
+  # ---------------------------------------------------------------------------
+  # Instance
+  # ---------------------------------------------------------------------------
+  # ワールドデータはルートボリュームと分離し、インスタンスが置換されても残るようにする
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !ImportValue
+        Fn::Sub: ${EnvironmentName}-game-network-PublicSubnetAz
+      Size: !Ref DataVolumeSize
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-${AppName}-data
+        - Key: GameFqdn
+          Value: !Sub ${Hostname}.${ZoneName}
+        - Key: GameBackup
+          Value: !Sub ${EnvironmentName}-${AppName}
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              Service: ec2.amazonaws.com
+      Policies:
+        - PolicyName: game
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/${AppName}/*
+              - Effect: Allow
+                Action: ec2:DescribeVolumes
+                Resource: "*"
+              - Effect: Allow
+                Action: ec2:AttachVolume
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/${DataVolume}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/GameFqdn: !Sub ${Hostname}.${ZoneName}
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref ImageId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Arn: !GetAtt InstanceProfile.Arn
+        InstanceInitiatedShutdownBehavior: stop
+        MetadataOptions:
+          HttpTokens: required
+          HttpEndpoint: enabled
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: 8
+              VolumeType: gp3
+              Encrypted: true
+              DeleteOnTermination: true
+        UserData: !Base64
+          Fn::Sub: |
+            #!/bin/bash
+            set -euxo pipefail
+
+            dnf install -y docker
+
+            mkdir -p /etc/game /etc/docker /etc/systemd/system/docker.service.d
+
+            cat > /etc/game/game.conf <<'EOF'
+            REGION=${AWS::Region}
+            VOLUME_ID=${DataVolume}
+            PARAM_PREFIX=/${EnvironmentName}/${AppName}
+            CONTAINER_DATA_PATH=${GameDataPath}
+            EOF
+
+            # データ用 EBS を自分にアタッチしてマウントする（インスタンス置換時は旧インスタンスから外れるまで待つ）
+            cat > /usr/local/bin/game-volume <<'EOF'
+            #!/bin/bash
+            set -euo pipefail
+            . /etc/game/game.conf
+            TOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+            INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+            DEVICE=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(echo "$VOLUME_ID" | tr -d -)
+            until [ -e "$DEVICE" ]; do
+              STATE=$(aws ec2 describe-volumes --region "$REGION" --volume-ids "$VOLUME_ID" --query 'Volumes[0].State' --output text)
+              if [ "$STATE" = available ]; then
+                aws ec2 attach-volume --region "$REGION" --volume-id "$VOLUME_ID" --instance-id "$INSTANCE_ID" --device /dev/sdf || true
+              fi
+              sleep 5
+            done
+            blkid "$DEVICE" || mkfs -t xfs "$DEVICE"
+            mkdir -p /data
+            mountpoint -q /data || mount "$DEVICE" /data
+            mkdir -p /data/docker /data/game
+            EOF
+
+            # 起動のたびに SSM から設定を取得してコンテナを起動する
+            cat > /usr/local/bin/game-run <<'EOF'
+            #!/bin/bash
+            set -euo pipefail
+            . /etc/game/game.conf
+            aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/image" --query Parameter.Value --output text > /etc/game/image
+            aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/env" --query Parameter.Value --output text > /etc/game/game.env
+            IMAGE=$(cat /etc/game/image)
+            docker rm -f game > /dev/null 2>&1 || true
+            docker pull "$IMAGE" || true
+            exec docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" "$IMAGE"
+            EOF
+
+            chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run
+
+            cat > /etc/systemd/system/game-volume.service <<'EOF'
+            [Unit]
+            Description=Attach and mount game data volume
+            Wants=network-online.target
+            After=network-online.target
+            Before=docker.service
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/usr/local/bin/game-volume
+            TimeoutStartSec=infinity
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+
+            # コンテナイメージもデータ用 EBS に置く（ルートボリュームを最小にし、再起動時の pull も差分だけにする）
+            cat > /etc/docker/daemon.json <<'EOF'
+            {"data-root": "/data/docker", "log-driver": "journald"}
+            EOF
+
+            cat > /etc/systemd/system/docker.service.d/game.conf <<'EOF'
+            [Unit]
+            Requires=game-volume.service
+            After=game-volume.service
+            EOF
+
+            cat > /etc/systemd/system/game.service <<'EOF'
+            [Unit]
+            Description=Game server container
+            Requires=docker.service game-volume.service
+            After=docker.service game-volume.service
+
+            [Service]
+            ExecStart=/usr/local/bin/game-run
+            ExecStop=/usr/bin/docker stop -t 90 game
+            TimeoutStopSec=120
+            Restart=on-failure
+            RestartSec=10
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+
+            systemctl daemon-reload
+            systemctl enable game-volume.service docker.service game.service
+            systemctl start --no-block game.service
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      SubnetId: !ImportValue
+        Fn::Sub: ${EnvironmentName}-game-network-PublicSubnet
+      SecurityGroupIds:
+        - !Ref SecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-${AppName}
+        - Key: GameFqdn
+          Value: !Sub ${Hostname}.${ZoneName}
+
+  # ---------------------------------------------------------------------------
+  # DNS（停止中は PlaceholderIp、起動したらパブリック IP に書き換える）
+  # ---------------------------------------------------------------------------
+  # 存在しないレコードへの問い合わせは NXDOMAIN が長時間キャッシュされるため、最初から作っておく
+  RecordSet:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub ${Hostname}.${ZoneName}
+      Type: A
+      TTL: !Ref DnsTtl
+      ResourceRecords:
+        - !Ref PlaceholderIp
+
+  DnsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Architectures:
+        - arm64
+      Runtime: python3.13
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 60
+      Environment:
+        Variables:
+          HOSTED_ZONE_ID: !Ref HostedZoneId
+          RECORD_NAME: !Sub ${Hostname}.${ZoneName}
+          TTL: !Ref DnsTtl
+          PLACEHOLDER_IP: !Ref PlaceholderIp
+          IDLE_ALARM_NAME: !Sub ${EnvironmentName}-${AppName}-idle
+      Policies:
+        - Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Action: ec2:DescribeInstances
+              Resource: "*"
+            - Effect: Allow
+              Action: route53:ChangeResourceRecordSets
+              Resource: !Sub arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}
+              Condition:
+                ForAllValues:StringEquals:
+                  route53:ChangeResourceRecordSetsNormalizedRecordNames:
+                    - !Sub ${Hostname}.${ZoneName}
+            - Effect: Allow
+              Action: cloudwatch:SetAlarmState
+              Resource: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${EnvironmentName}-${AppName}-idle
+      Events:
+        StateChange:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source:
+                - aws.ec2
+              detail-type:
+                - EC2 Instance State-change Notification
+              detail:
+                instance-id:
+                  - !Ref Instance
+                state:
+                  - running
+                  - stopping
+      InlineCode: |
+        import logging
+        import os
+        import time
+
+        import boto3
+
+        logger = logging.getLogger()
+        logger.setLevel(logging.INFO)
+
+        ec2 = boto3.client("ec2")
+        route53 = boto3.client("route53")
+        cloudwatch = boto3.client("cloudwatch")
+
+
+        def get_public_ip(instance_id):
+            for _ in range(10):
+                res = ec2.describe_instances(InstanceIds=[instance_id])
+                ip = res["Reservations"][0]["Instances"][0].get("PublicIpAddress")
+                if ip:
+                    return ip
+                time.sleep(3)
+            raise RuntimeError(f"public ip not assigned: {instance_id}")
+
+
+        def upsert(ip):
+            route53.change_resource_record_sets(
+                HostedZoneId=os.environ["HOSTED_ZONE_ID"],
+                ChangeBatch={
+                    "Changes": [
+                        {
+                            "Action": "UPSERT",
+                            "ResourceRecordSet": {
+                                "Name": os.environ["RECORD_NAME"],
+                                "Type": "A",
+                                "TTL": int(os.environ["TTL"]),
+                                "ResourceRecords": [{"Value": ip}],
+                            },
+                        }
+                    ]
+                },
+            )
+            logger.info("%s -> %s", os.environ["RECORD_NAME"], ip)
+
+
+        def handler(event, context):
+            detail = event["detail"]
+            if detail["state"] == "running":
+                upsert(get_public_ip(detail["instance-id"]))
+                # 前回停止時の ALARM 状態のままだと停止アクションが再発火しないのでリセットする
+                cloudwatch.set_alarm_state(
+                    AlarmName=os.environ["IDLE_ALARM_NAME"],
+                    StateValue="OK",
+                    StateReason="instance started",
+                )
+            else:
+                upsert(os.environ["PLACEHOLDER_IP"])
+
+  DnsFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${DnsFunction}
+      RetentionInDays: 30
+
+  # ---------------------------------------------------------------------------
+  # Auto stop（無通信が続いたら停止）
+  # ---------------------------------------------------------------------------
+  IdleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${EnvironmentName}-${AppName}-idle
+      Namespace: AWS/EC2
+      MetricName: NetworkPacketsIn
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Instance
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: !Ref IdleEvaluationPeriods
+      DatapointsToAlarm: !Ref IdleEvaluationPeriods
+      Threshold: !Ref IdlePacketsThreshold
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Sub arn:${AWS::Partition}:automate:${AWS::Region}:ec2:stop
+
+  # ---------------------------------------------------------------------------
+  # Backup（データ用 EBS の日次スナップショット）
+  # ---------------------------------------------------------------------------
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              Service: dlm.amazonaws.com
+
+  BackupPolicy:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: !Sub ${EnvironmentName}-${AppName}
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt BackupRole.Arn
+      PolicyDetails:
+        PolicyType: EBS_SNAPSHOT_MANAGEMENT
+        ResourceTypes:
+          - VOLUME
+        TargetTags:
+          - Key: GameBackup
+            Value: !Sub ${EnvironmentName}-${AppName}
+        Schedules:
+          - Name: daily
+            CopyTags: true
+            CreateRule:
+              Interval: 24
+              IntervalUnit: HOURS
+              Times:
+                - "19:00"
+            RetainRule:
+              Count: !Ref BackupRetainCount
+
+Outputs:
+  Endpoint:
+    Value: !Sub ${Hostname}.${ZoneName}
+
+  InstanceId:
+    Value: !Ref Instance
+
+  DataVolumeId:
+    Value: !Ref DataVolume

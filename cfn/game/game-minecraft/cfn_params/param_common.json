@@ -1,0 +1,15 @@
+{
+  "Parameters": {
+    "ZoneName": "game.example.com",
+    "HostedZoneId": "Z0000000000000000000",
+    "Hostname": "mc",
+    "InstanceType": "t4g.medium",
+    "DataVolumeSize": "10",
+    "GameImage": "itzg/minecraft-server:latest",
+    "GameEnv": "EULA=TRUE,TYPE=PAPER,MEMORY=3G,MAX_PLAYERS=10,TZ=Asia/Tokyo",
+    "GameDataPath": "/data",
+    "GamePortFrom": "25565",
+    "GamePortTo": "25565",
+    "GameProtocol": "tcp"
+  }
+}

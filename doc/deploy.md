@@ -167,6 +167,9 @@ cd /path/to/cfn/store/store-data
 | alert    | alert-chatbot   | ane1      |
 | alert    | alert-slack     | ane1      |
 | alert    | alert-topic     | ane1/use1 |
+| game     | game-dns        | use1      |
+| game     | game-minecraft  | ane1      |
+| game     | game-network    | ane1      |
 | infra    | infra-backup    | ane1      |
 | infra    | infra-cicd      | ane1      |
 | infra    | infra-resource  | ane1/use1 |
