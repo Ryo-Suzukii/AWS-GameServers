@@ -1,0 +1,213 @@
+AWSTemplateFormatVersion: 2010-09-09
+Transform:
+  - AWS::Serverless-2016-10-31
+  - AWS::LanguageExtensions
+
+Description: >-
+  ゲームサーバー用ホストゾーンと DNS 問い合わせによる自動起動（Wake on DNS）。
+  Route 53 のクエリログは us-east-1 にしか出力できないため、このスタックは us-east-1 にデプロイする。
+
+Parameters:
+  Region:
+    Type: String
+
+  EnvironmentPrefix:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  InfraName:
+    Type: String
+
+  CategoryName:
+    Type: String
+
+  AppName:
+    Type: String
+
+  ZoneName:
+    Type: String
+    Description: ゲームサーバー専用のサブドメイン（例 game.example.com）
+
+  ParentHostedZoneId:
+    Type: String
+    Default: ""
+    Description: 親ドメインが同一アカウントの Route 53 にある場合、そのホストゾーン ID（NS 委任を自動作成）
+
+  TargetRegion:
+    Type: String
+    Default: ap-northeast-1
+    Description: ゲームサーバーの EC2 があるリージョン
+
+  QueryLogRetentionInDays:
+    Type: Number
+    Default: 1
+
+Rules:
+  MustBeUsEast1:
+    Assertions:
+      - Assert: !Equals
+          - !Ref AWS::Region
+          - us-east-1
+        AssertDescription: Route 53 query logging requires us-east-1
+
+Conditions:
+  HasParentHostedZone: !Not
+    - !Equals
+      - !Ref ParentHostedZoneId
+      - ""
+
+Resources:
+  QueryLogGroup:
+    Type: AWS::Logs::LogGroup
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/route53/${ZoneName}
+      RetentionInDays: !Ref QueryLogRetentionInDays
+
+  QueryLogResourcePolicy:
+    Type: AWS::Logs::ResourcePolicy
+    Properties:
+      PolicyName: !Sub ${EnvironmentName}-${AppName}-route53-query-logging
+      PolicyDocument:
+        Fn::ToJsonString:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Principal:
+                Service: route53.amazonaws.com
+              Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/route53/${ZoneName}:*
+              Condition:
+                StringEquals:
+                  aws:SourceAccount: !Ref AWS::AccountId
+
+  HostedZone:
+    Type: AWS::Route53::HostedZone
+    DependsOn: QueryLogResourcePolicy
+    Properties:
+      Name: !Ref ZoneName
+      HostedZoneConfig:
+        Comment: !Sub ${EnvironmentName}-${AppName}
+      QueryLoggingConfig:
+        CloudWatchLogsLogGroupArn: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${QueryLogGroup}
+
+  ParentDelegation:
+    Type: AWS::Route53::RecordSet
+    Condition: HasParentHostedZone
+    Properties:
+      HostedZoneId: !Ref ParentHostedZoneId
+      Name: !Ref ZoneName
+      Type: NS
+      TTL: "3600"
+      ResourceRecords: !GetAtt HostedZone.NameServers
+
+  # DNS 問い合わせがあったホスト名に対応する停止中のゲームサーバーを起動する
+  WakeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Architectures:
+        - arm64
+      Runtime: python3.13
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 30
+      Environment:
+        Variables:
+          TARGET_REGION: !Ref TargetRegion
+          TAG_KEY: GameFqdn
+      Policies:
+        - Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Action: ec2:DescribeInstances
+              Resource: "*"
+            - Effect: Allow
+              Action: ec2:StartInstances
+              Resource: !Sub arn:${AWS::Partition}:ec2:${TargetRegion}:${AWS::AccountId}:instance/*
+              Condition:
+                StringLike:
+                  aws:ResourceTag/GameFqdn: !Sub "*.${ZoneName}"
+      Events:
+        QueryLog:
+          Type: CloudWatchLogs
+          Properties:
+            LogGroupName: !Ref QueryLogGroup
+            FilterPattern: ""
+      InlineCode: |
+        import base64
+        import gzip
+        import json
+        import logging
+        import os
+
+        import boto3
+        from botocore.exceptions import ClientError
+
+        logger = logging.getLogger()
+        logger.setLevel(logging.INFO)
+
+        ec2 = boto3.client("ec2", region_name=os.environ["TARGET_REGION"])
+        TAG_KEY = os.environ["TAG_KEY"]
+
+
+        def normalize(name):
+            # _minecraft._tcp.mc.example.com のような SRV 問い合わせもホスト名に寄せる
+            labels = name.lower().rstrip(".").split(".")
+            while labels and labels[0].startswith("_"):
+                labels.pop(0)
+            return ".".join(labels)
+
+
+        def handler(event, context):
+            payload = json.loads(gzip.decompress(base64.b64decode(event["awslogs"]["data"])))
+
+            # クエリログ形式: <version> <timestamp> <zone id> <query name> <type> <rcode> ...
+            names = set()
+            for log_event in payload["logEvents"]:
+                fields = log_event["message"].split(" ")
+                if len(fields) > 3:
+                    names.add(normalize(fields[3]))
+            if not names:
+                return
+
+            res = ec2.describe_instances(
+                Filters=[
+                    {"Name": f"tag:{TAG_KEY}", "Values": sorted(names)},
+                    {"Name": "instance-state-name", "Values": ["stopped"]},
+                ]
+            )
+            ids = [i["InstanceId"] for r in res["Reservations"] for i in r["Instances"]]
+            if not ids:
+                return
+
+            try:
+                ec2.start_instances(InstanceIds=ids)
+                logger.info("started %s for %s", ids, sorted(names))
+            except ClientError as e:
+                # 停止処理中などで起動できない場合は、次の問い合わせで再試行される
+                logger.warning("failed to start %s: %s", ids, e)
+
+  WakeFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${WakeFunction}
+      RetentionInDays: 30
+
+Outputs:
+  HostedZoneId:
+    Value: !Ref HostedZone
+    Export:
+      Name: !Sub ${EnvironmentName}-${AppName}-HostedZoneId
+
+  NameServers:
+    Description: Name servers to register as NS records in the parent domain
+    Value: !Join
+      - ","
+      - !GetAtt HostedZone.NameServers

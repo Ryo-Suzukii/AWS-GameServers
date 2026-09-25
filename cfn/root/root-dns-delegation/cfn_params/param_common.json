@@ -1,0 +1,10 @@
+{
+  "Exports": {
+    "Profile": "root"
+  },
+  "Parameters": {
+    "ParentZoneName": "hayaa.jp",
+    "ZoneName": "games.hayaa.jp",
+    "NameServers": "ns-1579.awsdns-05.co.uk,ns-100.awsdns-12.com,ns-527.awsdns-01.net,ns-1507.awsdns-60.org"
+  }
+}
