@@ -207,7 +207,7 @@ Outputs:
       Name: !Sub ${EnvironmentName}-${AppName}-HostedZoneId
 
   NameServers:
-    Description: 親ドメインが Route 53 以外にある場合、レジストラ/DNS に NS レコードとして登録する
+    Description: Name servers to register as NS records in the parent domain
     Value: !Join
       - ","
       - !GetAtt HostedZone.NameServers

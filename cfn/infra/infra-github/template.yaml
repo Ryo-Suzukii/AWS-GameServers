@@ -113,5 +113,5 @@ Resources:
 
 Outputs:
   DeployRoleArn:
-    Description: GitHub リポジトリの Variables に AWS_DEPLOY_ROLE_ARN として登録する
+    Description: Set as the AWS_DEPLOY_ROLE_ARN repository variable
     Value: !GetAtt DeployRole.Arn
