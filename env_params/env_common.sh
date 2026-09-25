@@ -31,11 +31,6 @@ function check_and_set_env() {
         exit 1
     fi
 
-    if [ -z "$(jq -nr --argjson env "$GENVS" '$env | .Tags."map-migrated" // empty')" ]; then
-        echo undefined Tags.map-migrated
-        exit 1
-    fi
-
     local _BASE
     _BASE='{
         "Exports": {"Profile": "'${ProfilePrefix:?}$ParamSuffixEnvironment'"},
@@ -62,189 +57,14 @@ function deploy() {
     local _TAGS
     _TAGS=$(convert_env_str "$GENVS" Tags)
 
-    if [ "$ParamS3Deploy" == true ]; then
-        sam deploy \
-            --stack-name "${EnvironmentName:?}"-"${AppName:?}" \
-            --capabilities CAPABILITY_NAMED_IAM \
-            --no-fail-on-empty-changeset \
-            --parameter-overrides "$_PARAMS" \
-            --region "${DeployRegion:?}" \
-            --profile "${Profile:?}" \
-            --tags "$_TAGS" \
-            --s3-bucket wni-"${InfraName:?}"-infra-cicd-"${Region:?}" \
-            --s3-prefix artifact/"${EnvironmentName:?}"/"${AppName:?}"
-    else
-        sam deploy \
-            --stack-name "${EnvironmentName:?}"-"${AppName:?}" \
-            --capabilities CAPABILITY_NAMED_IAM \
-            --no-fail-on-empty-changeset \
-            --parameter-overrides "$_PARAMS" \
-            --region "${DeployRegion:?}" \
-            --profile "${Profile:?}" \
-            --tags "$_TAGS"
-    fi
-}
-
-function deploy_pipeline() {
-    local _TEMPLATE=$1
-    if [ ! -f "$_TEMPLATE" ]; then
-        echo no such file: "$_TEMPLATE"
-        exit 1
-    fi
-
-    if [ $# -ge 2 ]; then
-        add_env '{"Parameters":{"BaseImage":"'"$2"'"}}'
-    fi
-
-    local _JSON='{}'
-    if [ -n "$SamVersion" ]; then
-        _JSON=$(jq -cn --argjson json "$_JSON" --arg val "$SamVersion" '$json | .Parameters.SamVersion=$val')
-    fi
-    if [ -n "$CodeBuildType" ]; then
-        _JSON=$(jq -cn --argjson json "$_JSON" --arg val "$CodeBuildType" '$json | .Parameters.CodeBuildType=$val')
-    fi
-    if [ -n "${CodeBuildComputeType}" ]; then
-        _JSON=$(jq -cn --argjson json "$_JSON" --arg val "$CodeBuildComputeType" '$json | .Parameters.CodeBuildComputeType=$val')
-    fi
-    if [ -n "${CodeBuildImage}" ]; then
-        _JSON=$(jq -cn --argjson json "$_JSON" --arg val "$CodeBuildImage" '$json | .Parameters.CodeBuildImage=$val')
-    fi
-    add_env "$_JSON"
-
-    echo "$GENVS" | jq
-
-    local _PARAMS
-    _PARAMS=$(convert_env_str "$GENVS" Parameters)
-    local _TAGS
-    _TAGS=$(convert_env_str "$GENVS" Tags)
-
     sam deploy \
-        --stack-name "${EnvironmentName:?}"-"${AppName:?}"-pipeline \
-        --template-file "$_TEMPLATE" \
-        --capabilities CAPABILITY_NAMED_IAM \
-        --parameter-overrides "$_PARAMS" \
-        --region "${DeployRegion:?}" \
-        --profile "${Profile:?}" \
-        --tags "$_TAGS"
-}
-
-function deploy_pipeline_s3() {
-    local _TEMPLATE=$1
-    if [ ! -f "$_TEMPLATE" ]; then
-        echo no such file: "$_TEMPLATE"
-        exit 1
-    fi
-
-    add_env '{"Parameters":{"BucketName":"'"$2"'","DistributionId":"'"$3"'"}}'
-
-    echo "$GENVS" | jq
-
-    local _PARAMS
-    _PARAMS=$(convert_env_str "$GENVS" Parameters)
-    local _TAGS
-    _TAGS=$(convert_env_str "$GENVS" Tags)
-
-    sam deploy \
-        --stack-name "${EnvironmentName:?}"-"${AppName:?}"-pipeline \
-        --template-file "$_TEMPLATE" \
-        --capabilities CAPABILITY_NAMED_IAM \
-        --parameter-overrides "$_PARAMS" \
-        --region "${DeployRegion:?}" \
-        --profile "${Profile:?}" \
-        --tags "$_TAGS"
-}
-
-function upload_to_pipeline() {
-    local _COPIED=0
-    if [ ! -f buildspec.yaml ]; then
-        cp "$1" buildspec.yaml
-        _COPIED=1
-    fi
-
-    if [ ! -f buildspec.yaml ]; then
-        echo no such file: buildspec.yaml
-        exit 1
-    fi
-
-    echo "$GENVS" | jq
-
-    jq -cn --argjson env "$GENVS" '$env | del(.Exports)' >cfn_params/param.json
-
-    rm -rf .zip
-    mkdir .zip
-    zip \
-        -r .zip/"${AppName:?}"_input.zip \
-        cfn_params src ./*.yaml \
-        -x \*__pycache__/\* \*/.\* \*tests/\* \*cov\*.xml \*pytest.ini >/dev/null 2>&1
-
-    aws s3 cp \
-        .zip/"${AppName:?}"_input.zip \
-        s3://wni-"${InfraName:?}"-infra-cicd-"${Region:?}"/artifact/"${EnvironmentName:?}"/ \
-        --region "${DeployRegion:?}" \
-        --profile "${Profile:?}"
-
-    rm -rf .zip
-    rm cfn_params/param.json
-
-    if [ $_COPIED == 1 ]; then
-        rm buildspec.yaml
-    fi
-}
-
-function upload_to_pipeline_s3() {
-    local _COPIED=0
-    if [ ! -f buildspec.yaml ]; then
-        cp "$1" buildspec.yaml
-        _COPIED=1
-    fi
-
-    if [ ! -f buildspec.yaml ]; then
-        echo no such file: buildspec.yaml
-        exit 1
-    fi
-
-    echo "$GENVS" | jq
-
-    rm -rf .zip
-    mkdir .zip
-    zip .zip/"${AppName:?}"_input.zip ./*.yaml >/dev/null 2>&1 &&
-        (cd src &&
-            zip -ur ../.zip/"${AppName:?}"_input.zip \
-                . -x \*node_modules/\* \*dist/\*) >/dev/null 2>&1
-
-    aws s3 cp \
-        .zip/"${AppName:?}"_input.zip \
-        s3://wni-"${InfraName:?}"-infra-cicd-"${Region:?}"/artifact/"${EnvironmentName:?}"/ \
-        --region "${DeployRegion:?}" \
-        --profile "${Profile:?}"
-
-    rm -rf .zip
-
-    if [ $_COPIED == 1 ]; then
-        rm buildspec.yaml
-    fi
-}
-
-function sync() {
-    echo "$GENVS" | jq
-
-    local _PARAMS
-    _PARAMS=$(convert_env_str "$GENVS" Parameters)
-    local _TAGS
-    _TAGS=$(convert_env_str "$GENVS" Tags)
-
-    sam sync \
-        --watch \
-        --no-dependency-layer \
         --stack-name "${EnvironmentName:?}"-"${AppName:?}" \
+        --capabilities CAPABILITY_NAMED_IAM \
+        --no-fail-on-empty-changeset \
         --parameter-overrides "$_PARAMS" \
         --region "${DeployRegion:?}" \
         --profile "${Profile:?}" \
-        --tags "$_TAGS" \
-        --s3-bucket wni-"${InfraName:?}"-infra-cicd-"${Region:?}" \
-        --s3-prefix artifact/"${EnvironmentName:?}"/"${AppName:?}"
-
-    rm -rf .aws-sam
+        --tags "$_TAGS"
 }
 
 ####################################################################################################
@@ -364,9 +184,6 @@ function check_params() {
 
     ParamForceDeploy=$(has_flag "$_ARGS" '"--force"')
     export ParamForceDeploy
-
-    ParamS3Deploy=$(has_flag "$_ARGS" '"--s3"')
-    export ParamS3Deploy
 }
 
 function get_category_name() {

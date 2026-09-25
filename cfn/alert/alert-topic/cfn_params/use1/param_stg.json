@@ -1,8 +1,0 @@
-{
-  "Exports": {
-    "DeployRegion": "us-east-1"
-  },
-  "Parameters": {
-    "Region": "use1"
-  }
-}
