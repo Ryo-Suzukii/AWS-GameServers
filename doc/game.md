@@ -130,6 +130,7 @@ root アカウントの `root-dns-delegation` と `infra-github` は対象外で
    ```
 
    - アカウントに GitHub の OIDC プロバイダが既にある場合は `CreateOidcProvider` を `false` にする
+   - `GitHubOwnerId` / `GitHubRepositoryId` は GitHub の数値 ID。OIDC トークンの `sub` が `repo:<owner>@<id>/<repo>@<id>:...` の形式で届くため、信頼ポリシーに使う
    - ロールは `main` ブランチのワークフローからのみ引き受けられる。権限は PowerUserAccess と、ゲーム用スタックのロールに限定した IAM 操作
    - `infra-github` 自体はワークフローからは更新しない（自分の権限を書き換えられないようにするため）
 

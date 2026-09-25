@@ -1,6 +1,8 @@
 {
   "Parameters": {
     "GitHubRepository": "Ryo-Suzukii/AWS-GameServers",
+    "GitHubOwnerId": "68372487",
+    "GitHubRepositoryId": "1387349079",
     "DeployBranch": "main",
     "CreateOidcProvider": "true"
   }
