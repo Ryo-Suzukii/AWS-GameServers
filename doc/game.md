@@ -179,13 +179,12 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 
 ### Minecraft のバージョン
 
-`game-minecraft` は Java 版 **26.3 のバニラ（公式サーバー）** に固定している（`GameEnv` の `TYPE=VANILLA,VERSION=26.3`）。
+`game-minecraft` は Java 版 **Paper 26.2**（Paper の最新安定版）に固定している（`GameEnv` の `TYPE=PAPER,VERSION=26.2`）。
 26.x は Java 25 が必要なので、イメージも `itzg/minecraft-server:java25` に固定している。
 
-- クライアントはランチャーで 26.3 を選ぶ（新しいバージョンが出ても、サーバーは勝手には上がらない）
-- Paper（プラグイン対応・軽量）に移る場合は `TYPE=PAPER` にする。バニラのワールドはそのまま読み込める（逆方向は非推奨）。
-  Paper の 26.3 が実験版のうちは `PAPER_CHANNEL=experimental` も必要
-- バージョンを上げる場合は `VERSION` を変える。上げたワールドは下げられないので、事前にスナップショットがあることを確認する
+- クライアントはランチャーで 26.2 を選ぶ（新しいバージョンが出ても、サーバーは勝手には上がらない）
+- バージョンを上げる場合は `VERSION` を変える（例: Paper 26.3 が安定版になったら `VERSION=26.3`）。
+  上げたワールドは下げられないので、事前にスナップショットがあることを確認する
 
 ## 運用
 
