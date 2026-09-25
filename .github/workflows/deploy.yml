@@ -39,10 +39,19 @@ jobs:
         with:
           use-installer: true
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-northeast-1
+
+      # ロールを引き受けられなかった場合、信頼ポリシーと突き合わせるために OIDC トークンのクレームを表示する（トークン本体は出さない）
+      - name: Show OIDC claims
+        if: failure() && steps.aws.outcome == 'failure'
+        run: |
+          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+            jq -r .value |
+            python3 -c 'import base64, json, sys; p = sys.stdin.read().split(".")[1]; c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))); print(json.dumps({k: c.get(k) for k in ["sub", "aud", "ref", "repository", "repository_owner", "event_name"]}, indent=2))'
 
       # deploy.sh は --profile <ProfilePrefix>_<env> を使うので、取得した一時認証情報をそのプロファイル名で登録する
       - name: Configure AWS profile
