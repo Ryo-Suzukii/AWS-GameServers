@@ -5,7 +5,7 @@
     "InstanceType": "t4g.medium",
     "DataVolumeSize": "10",
     "GameImage": "itzg/minecraft-server:java25",
-    "GameEnv": "EULA=TRUE,TYPE=PAPER,VERSION=26.2,MEMORY=3G,MAX_PLAYERS=10,TZ=Asia/Tokyo",
+    "GameEnv": "EULA=TRUE,TYPE=PAPER,VERSION=26.2,MEMORY=3G,MAX_PLAYERS=10,TZ=Asia/Tokyo,OPS=Hayaaaa",
     "GameDataPath": "/data",
     "GamePortFrom": "25565",
     "GamePortTo": "25565",
