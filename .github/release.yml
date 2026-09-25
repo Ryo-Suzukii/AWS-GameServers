@@ -1,0 +1,11 @@
+changelog:
+  exclude:
+    authors:
+      - github-actions
+      - github-actions[bot]
+      - ncpd-github-apps
+      - ncpd-github-apps[bot]
+  categories:
+    - title: Pull requests
+      labels:
+        - "*"

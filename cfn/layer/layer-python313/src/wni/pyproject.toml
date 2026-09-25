@@ -1,0 +1,5 @@
+[project]
+name = "wni"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = ["python-decouple == 3.8"]

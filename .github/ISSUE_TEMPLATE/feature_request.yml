@@ -1,0 +1,33 @@
+name: Feature request
+description: 機能追加
+
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: 🏷️ 種類
+      description: 新規、また更新かを選択して下さい。
+      options:
+        - 新規
+        - 更新
+      default: 0
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 📝 概要
+      description: どのような機能追加を行なうのか、およびその背景を記載して下さい。
+
+  - type: textarea
+    id: test
+    attributes:
+      label: 🧪 テスト方針
+      description: 単体・結合テストの実装方針を記載してください。
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: 🔗 参考リンク
+      description: Slack のスレッドや仕様書のリンクなどを記載して下さい。

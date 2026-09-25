@@ -1,0 +1,34 @@
+name: Bug report
+description: バグ対応
+
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: 💀 リスクレベル
+      description: リスクレベルを選択して下さい。
+      options:
+        - 低（現時点で影響なし、時間のあるときに修正）
+        - 中（現時点で影響なし、早めに修正が必要）
+        - 高（既に影響あり、直ちに修正が必要）
+      default: 1
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 🔥 概要
+      description: どのようなバグが発生しているか、また現時点で原因がわかっていればその旨を記載して下さい。
+
+  - type: textarea
+    id: test
+    attributes:
+      label: 🧪 テスト方針
+      description: 単体・結合テストの実装方針を記載してください。
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: 🔗 参考リンク
+      description: Slack のスレッドや実行ログのリンクなどを記載して下さい。
