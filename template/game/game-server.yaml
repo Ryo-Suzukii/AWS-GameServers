@@ -73,7 +73,7 @@ Parameters:
   GameEnv:
     Type: String
     Default: ""
-    Description: コンテナの環境変数をカンマ区切りで指定（例 EULA=TRUE,MEMORY=3G）。値に空白・カンマは使えない
+    Description: コンテナの環境変数をセミコロン区切りで指定（例 EULA=TRUE;MEMORY=3G;OPS=a,b）。値に空白とセミコロンは使えない
 
   GameDataPath:
     Type: String
@@ -172,8 +172,8 @@ Resources:
       Value: !Join
         - "\n"
         - !Split
-          - ","
-          - !Sub "# managed by CloudFormation,${GameEnv}"
+          - ";"
+          - !Sub "# managed by CloudFormation;${GameEnv}"
 
   # ---------------------------------------------------------------------------
   # Instance

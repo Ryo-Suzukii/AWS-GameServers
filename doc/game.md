@@ -161,7 +161,7 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 | ImageId              | x86 の場合は `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64`   |
 | DataVolumeSize       | ワールドデータ + コンテナイメージ（GiB）                                               |
 | GameImage            | ゲームサーバーのコンテナイメージ                                                       |
-| GameEnv              | コンテナの環境変数（カンマ区切り、値に空白とカンマは使えない）                         |
+| GameEnv              | コンテナの環境変数（`;` 区切り、値に空白と `;` は使えない。`OPS=a,b` のようにカンマは使える） |
 | GameDataPath         | コンテナ内のデータディレクトリ                                                         |
 | GamePortFrom / To    | 公開ポートの範囲                                                                       |
 | GameProtocol         | `tcp` / `udp` / `both`                                                                 |
@@ -180,12 +180,23 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 
 ### Minecraft のバージョン
 
-`game-minecraft` は Java 版 **Paper 26.2**（Paper の最新安定版）に固定している（`GameEnv` の `TYPE=PAPER,VERSION=26.2`）。
+`game-minecraft` は Java 版 **Paper 26.2**（Paper の最新安定版）に固定している（`GameEnv` の `TYPE=PAPER;VERSION=26.2`）。
 26.x は Java 25 が必要なので、イメージも `itzg/minecraft-server:java25` に固定している。
 
 - クライアントはランチャーで 26.2 を選ぶ（新しいバージョンが出ても、サーバーは勝手には上がらない）
 - バージョンを上げる場合は `VERSION` を変える（例: Paper 26.3 が安定版になったら `VERSION=26.3`）。
   上げたワールドは下げられないので、事前にスナップショットがあることを確認する
+
+### OP とホワイトリスト
+
+`GameEnv` の `OPS`（OP 権限）と `WHITELIST`（入れるプレイヤー）に、Minecraft のプレイヤー名をカンマ区切りで書く。
+
+```text
+OPS=Hayaaaa;ENABLE_WHITELIST=TRUE;ENFORCE_WHITELIST=TRUE;WHITELIST=Hayaaaa,friend1,friend2
+```
+
+- ホワイトリストに無いプレイヤーは、サーバーが起動していても入れない（起動そのものは防げない。停止は 30 分無通信で自動）
+- 変更は次回の起動時に反映される。すぐ反映したい場合は起動中にゲーム内で `/whitelist add <名前>` を使う
 
 ## 運用
 
