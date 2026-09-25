@@ -172,10 +172,20 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 
 | ゲーム            | GameImage                            | Port                | Arch   | GameDataPath | 目安          |
 | ----------------- | ------------------------------------ | ------------------- | ------ | ------------ | ------------- |
-| Minecraft Java    | `itzg/minecraft-server`              | 25565/tcp           | arm64  | `/data`      | t4g.medium    |
+| Minecraft Java    | `itzg/minecraft-server:java25`       | 25565/tcp           | arm64  | `/data`      | t4g.medium    |
 | Minecraft Bedrock | `itzg/minecraft-bedrock-server`      | 19132/udp           | x86_64 | `/data`      | t3a.medium    |
 | Valheim           | `lloesche/valheim-server`            | 2456-2457/udp       | x86_64 | `/config`    | t3a.large     |
 | Palworld          | `thijsvanloef/palworld-server-docker`| 8211/udp            | x86_64 | `/palworld`  | 16GB 以上     |
+
+### Minecraft のバージョン
+
+`game-minecraft` は Java 版 **26.3 のバニラ（公式サーバー）** に固定している（`GameEnv` の `TYPE=VANILLA,VERSION=26.3`）。
+26.x は Java 25 が必要なので、イメージも `itzg/minecraft-server:java25` に固定している。
+
+- クライアントはランチャーで 26.3 を選ぶ（新しいバージョンが出ても、サーバーは勝手には上がらない）
+- Paper（プラグイン対応・軽量）に移る場合は `TYPE=PAPER` にする。バニラのワールドはそのまま読み込める（逆方向は非推奨）。
+  Paper の 26.3 が実験版のうちは `PAPER_CHANNEL=experimental` も必要
+- バージョンを上げる場合は `VERSION` を変える。上げたワールドは下げられないので、事前にスナップショットがあることを確認する
 
 ## 運用
 
