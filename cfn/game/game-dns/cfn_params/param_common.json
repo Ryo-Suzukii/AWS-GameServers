@@ -1,5 +1,9 @@
 {
+  "Exports": {
+    "DeployRegion": "us-east-1"
+  },
   "Parameters": {
+    "Region": "use1",
     "ZoneName": "games.hayaa.jp",
     "ParentHostedZoneId": "",
     "TargetRegion": "ap-northeast-1"

@@ -72,11 +72,11 @@ cd /path/to/cfn/game/game-network
 
 ### 2. サブドメインのホストゾーン（games / us-east-1）
 
-`cfn/game/game-dns/cfn_params/use1/param_common.json` の `ZoneName`（`games.hayaa.jp`）を確認してデプロイする。
+`cfn/game/game-dns/cfn_params/param_common.json` の `ZoneName`（`games.hayaa.jp`）を確認してデプロイする。
 
 ```shell
 cd /path/to/cfn/game/game-dns
-./deploy.sh prd use1
+./deploy.sh prd   # us-east-1 に固定されているのでリージョン指定は不要
 ```
 
 出力 `NameServers`（カンマ区切り 4 つ）を控える。

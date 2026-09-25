@@ -58,7 +58,7 @@ jobs:
 
       - name: Deploy game-dns
         working-directory: cfn/game/game-dns
-        run: ./deploy.sh "$DEPLOY_ENVIRONMENT" use1
+        run: ./deploy.sh "$DEPLOY_ENVIRONMENT"
 
       - name: Deploy game servers
         run: |
