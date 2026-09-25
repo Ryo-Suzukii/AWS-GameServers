@@ -59,9 +59,9 @@
 | Profile     | Account | 用途                                                                          |
 | ----------- | ------- | ----------------------------------------------------------------------------- |
 | `games_prd` | games   | `env_params/env.json` の `ProfilePrefix`（`games`）から決まる。下記以外すべて |
-| `root_prd`  | root    | `root-dns-delegation` だけ（`param_common.json` で `ProfilePrefix` を `root` に上書き） |
+| `root`      | root    | `root-dns-delegation` だけ（`param_common.json` の `Exports.Profile` で固定。環境の接尾辞は付かない） |
 
-プロファイル名を変える場合は `env_params/env.json` と `cfn/root/root-dns-delegation/cfn_params/param_common.json` の `ProfilePrefix` を合わせる。
+プロファイル名を変える場合は `env_params/env.json` の `ProfilePrefix` と、`cfn/root/root-dns-delegation/cfn_params/param_common.json` の `Profile` を合わせる。
 
 ### 1. ネットワーク（games）
 

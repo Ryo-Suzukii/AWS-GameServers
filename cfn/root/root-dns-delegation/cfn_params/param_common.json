@@ -1,6 +1,6 @@
 {
   "Exports": {
-    "ProfilePrefix": "root"
+    "Profile": "root"
   },
   "Parameters": {
     "ParentZoneName": "hayaa.jp",
