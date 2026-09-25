@@ -30,6 +30,14 @@ Parameters:
     Type: String
     Description: <owner>/<repo>（大文字小文字も GitHub の表記に合わせる）
 
+  GitHubOwnerId:
+    Type: String
+    Description: GitHub のユーザー/Organization の数値 ID（OIDC の sub に含まれる）
+
+  GitHubRepositoryId:
+    Type: String
+    Description: GitHub リポジトリの数値 ID（OIDC の sub に含まれる）
+
   DeployBranch:
     Type: String
     Default: main
@@ -74,7 +82,22 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:ref:refs/heads/${DeployBranch}
+                # GitHub は sub に owner/リポジトリの固定 ID を含める形式（repo:<owner>@<id>/<repo>@<id>:...）に移行しているため、
+                # 旧形式と新形式の両方を許可する
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepository}:ref:refs/heads/${DeployBranch}
+                  - !Sub
+                    - repo:${Owner}@${GitHubOwnerId}/${Repo}@${GitHubRepositoryId}:ref:refs/heads/${DeployBranch}
+                    - Owner: !Select
+                        - 0
+                        - !Split
+                          - /
+                          - !Ref GitHubRepository
+                      Repo: !Select
+                        - 1
+                        - !Split
+                          - /
+                          - !Ref GitHubRepository
       # IAM 以外は PowerUserAccess、IAM はゲーム用スタックが作るロールに限定する
       ManagedPolicyArns:
         - !Sub arn:${AWS::Partition}:iam::aws:policy/PowerUserAccess
