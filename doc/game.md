@@ -7,8 +7,8 @@
 
 ```txt
                          ┌──────────────── us-east-1 (game-dns) ────────────────┐
-[プレイヤー]              │ Route 53 ホストゾーン (game.example.com)              │
-   │ ① mc.game.example.com を名前解決 ─▶ クエリログ ─▶ CloudWatch Logs ─▶ Wake Lambda
+[プレイヤー]              │ Route 53 ホストゾーン (games.hayaa.jp)                │
+   │ ① mc.games.hayaa.jp を名前解決   ─▶ クエリログ ─▶ CloudWatch Logs ─▶ Wake Lambda
    │                     └──────────────────────────────────────────────┬───────┘
    │                                                                     │ ② 停止中なら StartInstances
    │                     ┌──────────── ap-northeast-1 (game-<ゲーム名>) ─▼───────┐
@@ -21,11 +21,12 @@
                          └────────────────────────────────────────────────────────┘
 ```
 
-| Category | Name             | Region | 内容                                                           |
-| -------- | ---------------- | ------ | -------------------------------------------------------------- |
-| game     | game-network     | ane1   | VPC / パブリックサブネット / IGW（全ゲーム共通）               |
-| game     | game-dns         | use1   | ホストゾーン / クエリログ / Wake Lambda（全ゲーム共通）        |
-| game     | game-<ゲーム名>  | ane1   | EC2 / EBS / SG / DNS 更新 / 自動停止 / バックアップ（1 ゲーム 1 スタック） |
+| Category | Name               | Account | Region | 内容                                                           |
+| -------- | ------------------ | ------- | ------ | -------------------------------------------------------------- |
+| root     | root-dns-delegation| root    | ane1   | 親ドメイン `hayaa.jp` から `games.hayaa.jp` への NS 委任        |
+| game     | game-network       | games   | ane1   | VPC / パブリックサブネット / IGW（全ゲーム共通）               |
+| game     | game-dns           | games   | use1   | ホストゾーン / クエリログ / Wake Lambda（全ゲーム共通）        |
+| game     | game-<ゲーム名>    | games   | ane1   | EC2 / EBS / SG / DNS 更新 / 自動停止 / バックアップ（1 ゲーム 1 スタック） |
 
 ゲームごとのスタックは共通テンプレート [`template/game/game-server.yaml`](../template/game/game-server.yaml) をシンボリックリンクで参照し、差分は `cfn_params/param_common.json` だけで表現する。
 
@@ -46,59 +47,82 @@
 
 ## デプロイ
 
-### 0. 共通パラメータ
+ドメインは 2 つの AWS アカウントにまたがる。
 
-`env_params/env.json` の `Project` や `ProfilePrefix` を自分の環境に合わせる（[deploy.md](./deploy.md) 参照）。
+- **root** アカウント: 親ドメイン `hayaa.jp` のホストゾーン（既存）。`games.hayaa.jp` の NS 委任だけを置く
+- **games** アカウント: `games.hayaa.jp` のホストゾーンと、ゲームサーバー一式。各ゲームは `<Hostname>.games.hayaa.jp`
 
-### 1. ネットワーク
+### 0. AWS プロファイル
+
+`~/.aws/config` に 2 つのプロファイルを用意する（[deploy.md](./deploy.md) の SSO 設定を参照）。
+
+| Profile     | Account | 用途                                                                          |
+| ----------- | ------- | ----------------------------------------------------------------------------- |
+| `games_prd` | games   | `env_params/env.json` の `ProfilePrefix`（`games`）から決まる。下記以外すべて |
+| `root_prd`  | root    | `root-dns-delegation` だけ（`param_common.json` で `ProfilePrefix` を `root` に上書き） |
+
+プロファイル名を変える場合は `env_params/env.json` と `cfn/root/root-dns-delegation/cfn_params/param_common.json` の `ProfilePrefix` を合わせる。
+
+### 1. ネットワーク（games）
 
 ```shell
 cd /path/to/cfn/game/game-network
-./deploy.sh (dev|stg|prd)
+./deploy.sh prd
 ```
 
-### 2. DNS（us-east-1）
+### 2. サブドメインのホストゾーン（games / us-east-1）
 
-`cfn/game/game-dns/cfn_params/use1/param_common.json` を編集する。
-
-| Key                | 例                 | 説明                                                                         |
-| ------------------ | ------------------ | ---------------------------------------------------------------------------- |
-| ZoneName           | `game.example.com` | ゲーム専用のサブドメイン。独自ドメインの下に切る                             |
-| ParentHostedZoneId | `Z0123...`         | 親ドメインが同じアカウントの Route 53 にあれば指定（NS 委任を自動作成）。無ければ空 |
-| TargetRegion       | `ap-northeast-1`   | ゲームサーバーのリージョン                                                   |
+`cfn/game/game-dns/cfn_params/use1/param_common.json` の `ZoneName`（`games.hayaa.jp`）を確認してデプロイする。
 
 ```shell
 cd /path/to/cfn/game/game-dns
-./deploy.sh (dev|stg|prd) use1
+./deploy.sh prd use1
 ```
 
-親ドメインが Route 53 以外（お名前.com / Cloudflare など）にある場合は、出力 `NameServers` の 4 つを
-親ドメイン側に `game` の NS レコードとして登録する。出力 `HostedZoneId` は次の手順で使う。
+出力 `NameServers`（カンマ区切り 4 つ）を控える。
 
-### 3. ゲームサーバー
+```shell
+aws cloudformation describe-stacks --stack-name <EnvironmentName>-game-dns --region us-east-1 --profile games_prd \
+  --query "Stacks[0].Outputs[?OutputKey=='NameServers'].OutputValue" --output text
+```
 
-`cfn/game/game-minecraft/cfn_params/param_common.json` の `ZoneName` と `HostedZoneId` を手順 2 の値にする。
+### 3. NS 委任（root）
+
+`cfn/root/root-dns-delegation/cfn_params/param_common.json` の `NameServers` を手順 2 の値に置き換えてデプロイする。
+
+```shell
+cd /path/to/cfn/root/root-dns-delegation
+./deploy.sh prd
+```
+
+`dig NS games.hayaa.jp` で games アカウントのネームサーバーが返れば完了。
+`games.hayaa.jp` のホストゾーンを作り直すとネームサーバーが変わるので、その場合は手順 3 もやり直す。
+
+### 4. ゲームサーバー（games）
+
+`cfn/game/game-minecraft/cfn_params/param_common.json` の `ZoneName` と `Hostname` を確認してデプロイする。
+ホストゾーンは名前で参照するので、ID の指定は不要。
 
 ```shell
 cd /path/to/cfn/game/game-minecraft
-./deploy.sh (dev|stg|prd)
+./deploy.sh prd
 ```
 
 > [!IMPORTANT]
 > 初回デプロイ時はインスタンスの起動が DNS 更新の仕組みより先に終わるため、A レコードは `127.0.0.1` のままになる。
-> この間にワールド生成が進み、無通信で 30 分後に自動停止する。その後は `mc.game.example.com` への接続で起動する。
+> この間にワールド生成が進み、無通信で 30 分後に自動停止する。その後は `mc.games.hayaa.jp` への接続で起動する。
 > すぐに使いたい場合は、一度手動で停止してから接続する。
 
 ## 自動デプロイ（GitHub Actions）
 
-main ブランチにマージされると [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) が
+main ブランチにマージされると [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) が games アカウントに
 `game-network` → `game-dns` → `game-*`（ゲームサーバー全て）の順にデプロイする。変更の無いスタックはスキップされる。
+root アカウントの `root-dns-delegation` と `infra-github` は対象外で、変更時は手動でデプロイする。
 
 初回のみ、以下を手動で行う。
 
-1. `cfn/game/*/cfn_params/**/param_common.json` の `example.com` / `Z0000000000000000000` を実際の値にする
-   （残っているとワークフローは失敗する）。`HostedZoneId` が必要なので、**`game-dns` だけは先に手動でデプロイ**しておく
-2. `cfn/infra/infra-github/cfn_params/param_common.json` を確認し、デプロイ用ロールを作成する
+1. 上の「デプロイ」の手順 1〜3 を済ませておく（NS 委任は root アカウントなのでワークフローからはできない）
+2. games アカウントにデプロイ用ロールを作成する
 
    ```shell
    cd /path/to/cfn/infra/infra-github
@@ -107,6 +131,7 @@ main ブランチにマージされると [`.github/workflows/deploy.yml`](../.g
 
    - アカウントに GitHub の OIDC プロバイダが既にある場合は `CreateOidcProvider` を `false` にする
    - ロールは `main` ブランチのワークフローからのみ引き受けられる。権限は PowerUserAccess と、ゲーム用スタックのロールに限定した IAM 操作
+   - `infra-github` 自体はワークフローからは更新しない（自分の権限を書き換えられないようにするため）
 
 3. GitHub リポジトリの Settings → Secrets and variables → Actions → Variables に登録する
 
@@ -114,8 +139,6 @@ main ブランチにマージされると [`.github/workflows/deploy.yml`](../.g
    | -------------------- | --------------------------------------------- |
    | `AWS_DEPLOY_ROLE_ARN`| 手順 2 の出力 `DeployRoleArn`                 |
    | `DEPLOY_ENVIRONMENT` | 省略時 `prd`。`dev` / `stg` にする場合に設定 |
-
-`infra-github` 自体はワークフローからは更新しない（自分の権限を書き換えられないようにするため）。変更時は手動でデプロイする。
 
 > [!NOTE]
 > AMI は最新の Amazon Linux 2023 を参照しているため、新しい AMI が出た後のデプロイではインスタンスが置換される

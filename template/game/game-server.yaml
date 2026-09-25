@@ -31,11 +31,7 @@ Parameters:
   # ---------------------------------------------------------------------------
   ZoneName:
     Type: String
-    Description: game-dns で作成したゾーン名（例 game.example.com）
-
-  HostedZoneId:
-    Type: String
-    Description: game-dns の出力 HostedZoneId
+    Description: game-dns で作成したゾーン名（例 games.hayaa.jp）。ホストゾーンは名前で参照する
 
   Hostname:
     Type: String
@@ -382,7 +378,7 @@ Resources:
   RecordSet:
     Type: AWS::Route53::RecordSet
     Properties:
-      HostedZoneId: !Ref HostedZoneId
+      HostedZoneName: !Sub ${ZoneName}.
       Name: !Sub ${Hostname}.${ZoneName}
       Type: A
       TTL: !Ref DnsTtl
@@ -400,7 +396,7 @@ Resources:
       Timeout: 60
       Environment:
         Variables:
-          HOSTED_ZONE_ID: !Ref HostedZoneId
+          ZONE_NAME: !Ref ZoneName
           RECORD_NAME: !Sub ${Hostname}.${ZoneName}
           TTL: !Ref DnsTtl
           PLACEHOLDER_IP: !Ref PlaceholderIp
@@ -412,8 +408,11 @@ Resources:
               Action: ec2:DescribeInstances
               Resource: "*"
             - Effect: Allow
+              Action: route53:ListHostedZonesByName
+              Resource: "*"
+            - Effect: Allow
               Action: route53:ChangeResourceRecordSets
-              Resource: !Sub arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}
+              Resource: !Sub arn:${AWS::Partition}:route53:::hostedzone/*
               Condition:
                 ForAllValues:StringEquals:
                   route53:ChangeResourceRecordSetsNormalizedRecordNames:
@@ -461,9 +460,18 @@ Resources:
             raise RuntimeError(f"public ip not assigned: {instance_id}")
 
 
+        def get_hosted_zone_id():
+            zone = os.environ["ZONE_NAME"].rstrip(".") + "."
+            res = route53.list_hosted_zones_by_name(DNSName=zone)
+            for z in res["HostedZones"]:
+                if z["Name"] == zone and not z["Config"]["PrivateZone"]:
+                    return z["Id"].split("/")[-1]
+            raise RuntimeError(f"hosted zone not found: {zone}")
+
+
         def upsert(ip):
             route53.change_resource_record_sets(
-                HostedZoneId=os.environ["HOSTED_ZONE_ID"],
+                HostedZoneId=get_hosted_zone_id(),
                 ChangeBatch={
                     "Changes": [
                         {

@@ -1,0 +1,49 @@
+AWSTemplateFormatVersion: 2010-09-09
+Transform:
+  - AWS::Serverless-2016-10-31
+  - AWS::LanguageExtensions
+
+Description: >-
+  root アカウントの親ドメインから、games アカウントのゲーム用サブドメインへ NS 委任する。
+  root アカウントにデプロイする（GitHub Actions の対象外）。
+
+Parameters:
+  Region:
+    Type: String
+
+  EnvironmentPrefix:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  InfraName:
+    Type: String
+
+  CategoryName:
+    Type: String
+
+  AppName:
+    Type: String
+
+  ParentZoneName:
+    Type: String
+    Description: root アカウントの Route 53 にある親ドメイン（例 hayaa.jp）
+
+  ZoneName:
+    Type: String
+    Description: games アカウントの game-dns で作成したサブドメイン（例 games.hayaa.jp）
+
+  NameServers:
+    Type: CommaDelimitedList
+    Description: games アカウントの game-dns の出力 NameServers（カンマ区切り 4 つ）
+
+Resources:
+  Delegation:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneName: !Sub ${ParentZoneName}.
+      Name: !Ref ZoneName
+      Type: NS
+      TTL: "3600"
+      ResourceRecords: !Ref NameServers

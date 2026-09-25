@@ -30,7 +30,7 @@ jobs:
             echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is not set (see doc/game.md)"
             exit 1
           fi
-          if grep -rl --include='*.json' -e 'example\.com' -e 'Z0000000000000000000' cfn/game; then
+          if grep -rl --include='*.json' -e 'example\.com' cfn/game; then
             echo "::error::Placeholder values remain in the files above (see doc/game.md)"
             exit 1
           fi

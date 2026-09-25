@@ -25,6 +25,8 @@
 │   │   └── infra-security                         ... 共通IAM/セキュリティグループ
 │   ├── layer
 │   │   └── layer-python313                        ... Lambda Layer(Python 3.13)
+│   ├── root
+│   │   └── root-dns-delegation                    ... 親ドメインからゲーム用サブドメインへのNS委任(rootアカウント)
 │   ├── store
 │   │   └── store-data                             ... データDB
 │   └── tmpl                                       ... サンプル

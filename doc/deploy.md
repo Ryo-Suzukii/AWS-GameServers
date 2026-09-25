@@ -176,4 +176,5 @@ cd /path/to/cfn/store/store-data
 | infra    | infra-resource  | ane1/use1 |
 | infra    | infra-security  | ane1      |
 | layer    | layer-python313 | ane1      |
+| root     | root-dns-delegation | ane1  |
 | store    | store-data      | ane1      |

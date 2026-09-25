@@ -1,7 +1,6 @@
 {
   "Parameters": {
-    "ZoneName": "game.example.com",
-    "HostedZoneId": "Z0000000000000000000",
+    "ZoneName": "games.hayaa.jp",
     "Hostname": "mc",
     "InstanceType": "t4g.medium",
     "DataVolumeSize": "10",

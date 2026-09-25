@@ -1,0 +1,10 @@
+{
+  "Exports": {
+    "ProfilePrefix": "root"
+  },
+  "Parameters": {
+    "ParentZoneName": "hayaa.jp",
+    "ZoneName": "games.hayaa.jp",
+    "NameServers": "REPLACE_WITH_game-dns_NameServers_OUTPUT"
+  }
+}
