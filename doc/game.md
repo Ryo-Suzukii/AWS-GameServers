@@ -197,6 +197,17 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 - ワールド: `hayaa`（中サイズ、難易度クラシック。`AUTOCREATE=2;DIFFICULTY=0`）。初回起動時に自動生成される
 - 停止時は `GameConsoleFifo` / `GameStopCommand` で `exit` を送り、ワールドを保存してから止める（このイメージは SIGTERM では保存しない）
 - x86 のインスタンス（t3a.medium）にしている。Terraria 公式の Linux サーバーをそのまま動かせるため
+- パスワード: このリポジトリは公開されているので、パスワードはパラメーターファイルに書かない。
+  暗号化した SSM パラメーター（SecureString）`/<EnvironmentName>/game-terraria/secret-env` に env-file 形式で入れておくと、
+  起動時に `GameEnv` の後ろへ追加される（無ければ何もしない）。変更は次回起動時に反映される
+
+  ```shell
+  aws ssm put-parameter --profile games_dev --region ap-northeast-1 --type SecureString --overwrite \
+    --name /dev-gameservers/game-terraria/secret-env --value 'PASSWORD=<パスワード>'
+  ```
+
+  - この SSM パラメーターは CloudFormation の管理外（SecureString は CloudFormation で作れないため）。スタックを消しても残る
+  - 他のゲームでも同じ仕組みで使える（`/<EnvironmentName>/<AppName>/secret-env`）
 
 ### OP とホワイトリスト
 

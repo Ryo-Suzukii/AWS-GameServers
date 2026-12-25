@@ -320,10 +320,17 @@ Resources:
             cat > /usr/local/bin/game-run <<'EOF'
             #!/bin/bash
             set -euo pipefail
+            umask 077
             . /etc/game/game.conf
             aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/image" --query Parameter.Value --output text > /etc/game/image
             aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/env" --query Parameter.Value --output text > /etc/game/game.env
             aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/stop" --query Parameter.Value --output text > /etc/game/stop || echo - > /etc/game/stop
+            # パスワードなどリポジトリに置けない値は、手動で作る SecureString（<prefix>/secret-env、env-file 形式）から読む（無ければ何もしない）
+            if aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/secret-env" --with-decryption --query Parameter.Value --output text > /etc/game/secret.env 2> /dev/null; then
+              printf '\n' >> /etc/game/game.env
+              cat /etc/game/secret.env >> /etc/game/game.env
+            fi
+            rm -f /etc/game/secret.env
             IMAGE=$(cat /etc/game/image)
             docker rm -f game > /dev/null 2>&1 || true
             docker pull "$IMAGE" || true
