@@ -10,7 +10,8 @@
 │   ├── game
 │   │   ├── game-dns                               ... ゲーム用ホストゾーン/DNS問い合わせによる自動起動(us-east-1)
 │   │   ├── game-minecraft                         ... ゲームサーバー(Minecraft)
-│   │   └── game-network                           ... ゲーム用VPC
+│   │   ├── game-network                           ... ゲーム用VPC
+│   │   └── game-terraria                          ... ゲームサーバー(Terraria)
 │   ├── infra
 │   │   └── infra-github                           ... GitHub Actions用デプロイロール(OIDC)
 │   └── root
