@@ -404,6 +404,10 @@ Resources:
 
   Instance:
     Type: AWS::EC2::Instance
+    # 初回作成時も最初の running で DNS を更新できるよう、イベントルールを先に作る
+    DependsOn:
+      - DnsFunctionStateChange
+      - DnsFunctionStateChangePermission
     Properties:
       LaunchTemplate:
         LaunchTemplateId: !Ref LaunchTemplate
@@ -476,9 +480,9 @@ Resources:
                 - aws.ec2
               detail-type:
                 - EC2 Instance State-change Notification
+              # インスタンス ID で絞ると、置換・初回作成時に新しいインスタンスの running を取りこぼす
+              # （ルールの更新より起動が先に終わるため）。全インスタンスを受けて、Lambda 側でタグで判定する
               detail:
-                instance-id:
-                  - !Ref Instance
                 state:
                   - running
                   - stopping
@@ -497,10 +501,18 @@ Resources:
         cloudwatch = boto3.client("cloudwatch")
 
 
+        def describe(instance_id):
+            return ec2.describe_instances(InstanceIds=[instance_id])["Reservations"][0]["Instances"][0]
+
+
+        def is_target(instance):
+            tags = {t["Key"]: t["Value"] for t in instance.get("Tags", [])}
+            return tags.get("GameFqdn") == os.environ["RECORD_NAME"]
+
+
         def get_public_ip(instance_id):
             for _ in range(10):
-                res = ec2.describe_instances(InstanceIds=[instance_id])
-                ip = res["Reservations"][0]["Instances"][0].get("PublicIpAddress")
+                ip = describe(instance_id).get("PublicIpAddress")
                 if ip:
                     return ip
                 time.sleep(3)
@@ -538,6 +550,8 @@ Resources:
 
         def handler(event, context):
             detail = event["detail"]
+            if not is_target(describe(detail["instance-id"])):
+                return
             if detail["state"] == "running":
                 upsert(get_public_ip(detail["instance-id"]))
                 # 前回停止時の ALARM 状態のままだと停止アクションが再発火しないのでリセットする
