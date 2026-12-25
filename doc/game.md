@@ -163,6 +163,7 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 | GameImage            | ゲームサーバーのコンテナイメージ                                                       |
 | GameEnv              | コンテナの環境変数（`;` 区切り、値に空白と `;` は使えない。`OPS=a,b` のようにカンマは使える） |
 | GameDataPath         | コンテナ内のデータディレクトリ                                                         |
+| GameConsoleFifo / GameStopCommand | 停止前にコンソール用パイプへ送るコマンド。SIGTERM でワールドを保存しないイメージ用（例 Terraria: `/tmp/terraria.stdin` と `exit`）。空ならそのまま停止 |
 | GamePortFrom / To    | 公開ポートの範囲                                                                       |
 | GameProtocol         | `tcp` / `udp` / `both`                                                                 |
 | IdlePacketsThreshold | 5 分間の受信パケット数がこれ未満なら無通信とみなす（既定 1500）                        |
@@ -174,6 +175,7 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 | ゲーム            | GameImage                            | Port                | Arch   | GameDataPath | 目安          |
 | ----------------- | ------------------------------------ | ------------------- | ------ | ------------ | ------------- |
 | Minecraft Java    | `itzg/minecraft-server:java25`       | 25565/tcp           | arm64  | `/data`      | t4g.medium    |
+| Terraria          | `diyagi/terraria-server-docker`      | 7777/tcp            | x86_64 | `/home/terraria/worlds` | t3a.medium |
 | Minecraft Bedrock | `itzg/minecraft-bedrock-server`      | 19132/udp           | x86_64 | `/data`      | t3a.medium    |
 | Valheim           | `lloesche/valheim-server`            | 2456-2457/udp       | x86_64 | `/config`    | t3a.large     |
 | Palworld          | `thijsvanloef/palworld-server-docker`| 8211/udp            | x86_64 | `/palworld`  | 16GB 以上     |
@@ -186,6 +188,15 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 - クライアントはランチャーで 26.2 を選ぶ（新しいバージョンが出ても、サーバーは勝手には上がらない）
 - バージョンを上げる場合は `VERSION` を変える（例: Paper 26.3 が安定版になったら `VERSION=26.3`）。
   上げたワールドは下げられないので、事前にスナップショットがあることを確認する
+
+### Terraria
+
+`game-terraria` は `terraria.games.hayaa.jp:7777` で接続する（Steam 版 PC の「IP で参加」にホスト名を入れる）。
+
+- バージョン: `VERSION=latest` で、起動のたびに公式 API から最新のサーバーを取得する。Steam のクライアントは自動更新されるので、常に合う
+- ワールド: `hayaa`（中サイズ、難易度クラシック。`AUTOCREATE=2;DIFFICULTY=0`）。初回起動時に自動生成される
+- 停止時は `GameConsoleFifo` / `GameStopCommand` で `exit` を送り、ワールドを保存してから止める（このイメージは SIGTERM では保存しない）
+- x86 のインスタンス（t3a.medium）にしている。Terraria 公式の Linux サーバーをそのまま動かせるため
 
 ### OP とホワイトリスト
 

@@ -80,6 +80,16 @@ Parameters:
     Default: /data
     Description: コンテナ内のデータディレクトリ（EBS の /data/game がマウントされる）
 
+  GameConsoleFifo:
+    Type: String
+    Default: ""
+    Description: 停止前にコマンドを送るコンテナ内のコンソール用名前付きパイプ（例 /tmp/terraria.stdin）。空ならそのまま docker stop する
+
+  GameStopCommand:
+    Type: String
+    Default: ""
+    Description: 停止前に GameConsoleFifo へ送るコマンド（例 exit）。サーバーが自分で終了するのを待ってから docker stop する
+
   GamePortFrom:
     Type: Number
 
@@ -111,6 +121,10 @@ Parameters:
     Default: 7
 
 Conditions:
+  HasConsoleStop: !Not
+    - !Equals
+      - !Ref GameConsoleFifo
+      - ""
   AllowTcp: !Not
     - !Equals
       - !Ref GameProtocol
@@ -174,6 +188,17 @@ Resources:
         - !Split
           - ";"
           - !Sub "# managed by CloudFormation;${GameEnv}"
+
+  # 停止時に送るコンソールコマンド（"<パイプ> <コマンド>"、使わない場合は "-"）
+  GameStopParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${EnvironmentName}/${AppName}/stop
+      Type: String
+      Value: !If
+        - HasConsoleStop
+        - !Sub ${GameConsoleFifo} ${GameStopCommand}
+        - "-"
 
   # ---------------------------------------------------------------------------
   # Instance
@@ -298,13 +323,28 @@ Resources:
             . /etc/game/game.conf
             aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/image" --query Parameter.Value --output text > /etc/game/image
             aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/env" --query Parameter.Value --output text > /etc/game/game.env
+            aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/stop" --query Parameter.Value --output text > /etc/game/stop || echo - > /etc/game/stop
             IMAGE=$(cat /etc/game/image)
             docker rm -f game > /dev/null 2>&1 || true
             docker pull "$IMAGE" || true
             exec docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" "$IMAGE"
             EOF
 
-            chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run
+            # 停止時: 必要ならコンソールに終了コマンドを送り、サーバーが保存して終了するのを待ってから止める
+            # （SIGTERM でワールドを保存しないイメージ向け。起動時に取得した設定を使い、停止中は AWS API を呼ばない）
+            cat > /usr/local/bin/game-stop <<'EOF'
+            #!/bin/bash
+            STOP=$(cat /etc/game/stop 2>/dev/null || echo -)
+            if [ "$STOP" != "-" ] && docker inspect game > /dev/null 2>&1; then
+              FIFO=${!STOP%% *}
+              CMD=${!STOP#* }
+              docker exec game sh -c 'printf "%s\n" "$2" > "$1"' _ "$FIFO" "$CMD" || true
+              timeout 90 docker wait game > /dev/null 2>&1 || true
+            fi
+            docker stop -t 30 game > /dev/null 2>&1 || true
+            EOF
+
+            chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run /usr/local/bin/game-stop
 
             cat > /etc/systemd/system/game-volume.service <<'EOF'
             [Unit]
@@ -342,8 +382,8 @@ Resources:
 
             [Service]
             ExecStart=/usr/local/bin/game-run
-            ExecStop=/usr/bin/docker stop -t 90 game
-            TimeoutStopSec=120
+            ExecStop=/usr/local/bin/game-stop
+            TimeoutStopSec=150
             Restart=on-failure
             RestartSec=10
 
