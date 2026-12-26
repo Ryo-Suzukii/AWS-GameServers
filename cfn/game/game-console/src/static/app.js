@@ -5,6 +5,7 @@ const SERVERS_INTERVAL = 15000
 const LOG_INTERVAL = 5000
 const METRICS_INTERVAL = 60000
 const STATS_INTERVAL = 60000
+const VIEWERS_INTERVAL = 60000
 const KILLS_SHOWN = 15
 const SVG_NS = "http://www.w3.org/2000/svg"
 const CHARTS = [
@@ -360,15 +361,47 @@ async function loadLog() {
 // ---------------------------------------------------------------------------
 // 閲覧者の管理（管理者のみ）
 // ---------------------------------------------------------------------------
-function renderViewers({ admins, viewers }) {
+function renderViewers({ admins, viewers, requests, rejected }) {
+  const button = (label, className, onclick) => el("button", { className: `button small ${className}`, type: "button", textContent: label, onclick })
+  const actions = (...buttons) => el("td", {}, [el("div", { className: "row-actions" }, buttons)])
+  const date = (seconds) => (seconds ? new Date(seconds * 1000).toLocaleDateString() : "-")
+
+  // 承認待ちの申請
+  $("requests").hidden = requests.length === 0
+  $("requests-count").textContent = requests.length
+  $("requests-rows").replaceChildren(
+    ...requests.map((r) =>
+      el("tr", {}, [
+        el("td", { textContent: r.email }),
+        el("td", { textContent: r.requestedAt ? formatTime(r.requestedAt * 1000, true) : "-" }),
+        actions(
+          button("許可", "primary", () => viewerAction("approve", r.email)),
+          button("拒否", "danger", () => viewerAction("reject", r.email, `${r.email} の申請を拒否しますか？`)),
+        ),
+      ]),
+    ),
+  )
+
   const rows = [
     ...admins.map((email) => el("tr", {}, [el("td", { textContent: email }), el("td", { textContent: "管理者" }), el("td", { textContent: "-" }), el("td")])),
     ...viewers.map((v) =>
       el("tr", {}, [
         el("td", { textContent: v.email }),
         el("td", { textContent: "閲覧者" }),
-        el("td", { textContent: v.addedAt ? new Date(v.addedAt * 1000).toLocaleDateString() : "-" }),
-        el("td", {}, [el("button", { className: "button danger small", type: "button", textContent: "削除", onclick: () => removeViewer(v.email) })]),
+        el("td", { textContent: date(v.addedAt) }),
+        actions(button("削除", "danger", () => viewerAction("remove", v.email, `${v.email} を閲覧者から削除しますか？`))),
+      ]),
+    ),
+    // 拒否した申請。許可し直すか、記録を消して再申請できるようにする
+    ...rejected.map((v) =>
+      el("tr", {}, [
+        el("td", { className: "muted", textContent: v.email }),
+        el("td", { className: "muted", textContent: "拒否済み" }),
+        el("td", { className: "muted", textContent: date(v.addedAt) }),
+        actions(
+          button("許可", "", () => viewerAction("approve", v.email)),
+          button("記録を削除", "", () => viewerAction("remove", v.email, `${v.email} の拒否の記録を削除しますか？（再び申請できるようになります）`)),
+        ),
       ]),
     ),
   ]
@@ -383,10 +416,10 @@ async function loadViewers() {
   }
 }
 
-async function removeViewer(email) {
-  if (!confirm(`${email} を閲覧者から削除しますか？`)) return
+async function viewerAction(action, email, confirmMessage) {
+  if (confirmMessage && !confirm(confirmMessage)) return
   try {
-    renderViewers(await api("/api/viewers/remove", { email }))
+    renderViewers(await api(`/api/viewers/${action}`, { email }))
     showError("")
   } catch (e) {
     showError(e.message)
@@ -438,6 +471,8 @@ async function main() {
     $("admin").hidden = false
     $("viewer-form").addEventListener("submit", addViewer)
     await loadViewers()
+    // 新しい申請に気づけるよう、定期的に読み直す
+    setInterval(() => document.hidden || loadViewers(), VIEWERS_INTERVAL)
   }
 }
 

@@ -118,12 +118,21 @@
     <div class="section-head">
       <h2>閲覧者の管理</h2>
     </div>
+    <article id="requests" class="card requests" hidden>
+      <h3>閲覧の申請<span id="requests-count" class="count-badge"></span></h3>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>メールアドレス</th><th>申請日時</th><th></th></tr></thead>
+          <tbody id="requests-rows"></tbody>
+        </table>
+      </div>
+    </article>
     <form id="viewer-form" class="controls">
       <input id="viewer-email" type="email" placeholder="追加する Google アカウントのメールアドレス" required autocomplete="off">
       <button class="button primary small" type="submit">追加</button>
     </form>
     <table class="table">
-      <thead><tr><th>メールアドレス</th><th>権限</th><th>追加日</th><th></th></tr></thead>
+      <thead><tr><th>メールアドレス</th><th>状態</th><th>追加日</th><th></th></tr></thead>
       <tbody id="viewers"></tbody>
     </table>
   </section>

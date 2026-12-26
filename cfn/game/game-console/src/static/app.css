@@ -161,3 +161,11 @@ h3 { font-size: 14px; margin: 0 0 8px; }
 .kills td:last-child { width: 55%; text-align: left; }
 .kills .bar { display: block; height: 10px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--series-1); }
 .table td.num { font-variant-numeric: tabular-nums; }
+
+/* 閲覧の申請（状態に合う文言だけを表示する） */
+#access[data-state="none"] :is(.when-pending, .when-rejected),
+#access[data-state="pending"] :is(.when-none, .when-rejected),
+#access[data-state="rejected"] :is(.when-none, .when-pending) { display: none; }
+.requests { border: 1px solid var(--primary); margin-bottom: 12px; }
+.count-badge { margin-left: 8px; padding: 1px 9px; border-radius: 999px; background: var(--primary); color: var(--primary-text); font-size: 12px; font-weight: 700; }
+.row-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

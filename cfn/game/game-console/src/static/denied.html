@@ -8,10 +8,17 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body class="center">
-<main class="card narrow">
-  <h1>閲覧権限がありません</h1>
-  <p class="muted"><strong>{{email}}</strong> は閲覧者に登録されていません。管理者に追加を依頼してください。</p>
+<main class="card narrow" id="access" data-state="{{state}}">
+  <h1 class="when-none">閲覧権限がありません</h1>
+  <h1 class="when-pending">申請中です</h1>
+  <h1 class="when-rejected">申請は承認されませんでした</h1>
+  <p class="muted when-none"><strong>{{email}}</strong> は閲覧者に登録されていません。管理者に閲覧を申請できます。</p>
+  <p class="muted when-pending"><strong>{{email}}</strong> の閲覧を申請しました。管理者が許可すると、このページを開き直したときに見られるようになります。</p>
+  <p class="muted when-rejected"><strong>{{email}}</strong> の申請は承認されませんでした。心当たりがある場合は、管理者に直接連絡してください。</p>
+  <button class="button primary when-none" id="request" type="button">閲覧を申請する</button>
+  <p class="error" id="request-error" hidden></p>
   <a class="button" href="/auth/logout">別のアカウントでログイン</a>
 </main>
+<script src="/request.js"></script>
 </body>
 </html>

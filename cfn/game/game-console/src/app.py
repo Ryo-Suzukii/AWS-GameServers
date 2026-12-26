@@ -40,6 +40,12 @@ STATE_COOKIE = "__Host-oauth-state"
 SESSION_SECONDS = 7 * 24 * 3600
 MAX_LOG_LINES = 500
 
+# 閲覧者のテーブルの status。承認待ちが多すぎるときは新しい申請を受け付けない（いたずら対策）
+STATUS_APPROVED = "approved"
+STATUS_PENDING = "pending"
+STATUS_REJECTED = "rejected"
+MAX_PENDING_REQUESTS = 50
+
 # ゲームサーバーが 1 分ごとに送っている CPU / メモリ使用率（game-server.yaml の game-metrics）
 METRIC_NAMESPACE = "GameServers"
 METRICS = {"cpu": "CPUUtilization", "mem": "MemoryUtilization"}
@@ -57,6 +63,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/request.js": ("request.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
 
@@ -188,12 +195,18 @@ def get_cookies(event):
     return cookies
 
 
-def get_role(email):
+def get_access(email):
+    """権限（admin / viewer / None）と、閲覧の申請の状態（none / pending / rejected）を返す。"""
     if email in ADMIN_EMAILS:
-        return "admin"
-    if "Item" in users_table.get_item(Key={"email": email}):
-        return "viewer"
-    return None
+        return "admin", "none"
+    item = users_table.get_item(Key={"email": email}).get("Item")
+    if not item:
+        return None, "none"
+    # status が無いのは、申請の仕組みを入れる前に追加された閲覧者
+    status = item.get("status", STATUS_APPROVED)
+    if status == STATUS_APPROVED:
+        return "viewer", "none"
+    return None, status
 
 
 def exchange_code(config, code):
@@ -428,7 +441,7 @@ def stop_server(name, email):
 # ---------------------------------------------------------------------------
 # 閲覧者の管理
 # ---------------------------------------------------------------------------
-def list_viewers():
+def scan_users():
     items = []
     kwargs = {}
     while True:
@@ -437,8 +450,52 @@ def list_viewers():
         if "LastEvaluatedKey" not in res:
             break
         kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
-    viewers = [{"email": i["email"], "addedBy": i.get("added_by"), "addedAt": int(i.get("added_at", 0))} for i in items]
-    return {"admins": sorted(ADMIN_EMAILS), "viewers": sorted(viewers, key=lambda v: v["email"])}
+    return items
+
+
+def list_viewers():
+    by_status = {STATUS_APPROVED: [], STATUS_PENDING: [], STATUS_REJECTED: []}
+    for item in scan_users():
+        entry = {
+            "email": item["email"],
+            "addedBy": item.get("added_by"),
+            "addedAt": int(item.get("added_at", 0)),
+            "requestedAt": int(item.get("requested_at", 0)),
+        }
+        by_status.get(item.get("status", STATUS_APPROVED), []).append(entry)
+    return {
+        "admins": sorted(ADMIN_EMAILS),
+        "viewers": sorted(by_status[STATUS_APPROVED], key=lambda v: v["email"]),
+        "requests": sorted(by_status[STATUS_PENDING], key=lambda v: v["requestedAt"]),
+        "rejected": sorted(by_status[STATUS_REJECTED], key=lambda v: v["email"]),
+    }
+
+
+def request_access(email):
+    """ログイン済みで権限の無い人が、閲覧を申請する。すでに記録がある（申請中・拒否済み・閲覧者）場合は何もしない。"""
+    if sum(1 for i in scan_users() if i.get("status") == STATUS_PENDING) >= MAX_PENDING_REQUESTS:
+        raise HttpError(429, "申請が混み合っています。管理者に直接連絡してください")
+    try:
+        users_table.put_item(
+            Item={"email": email, "status": STATUS_PENDING, "requested_at": int(time.time())},
+            ConditionExpression="attribute_not_exists(email)",
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return
+    logger.info("access requested by %s", email)
+
+
+def decide_request(target, approve, email):
+    """申請を許可または拒否する。拒否済みの人をあとから許可することもできる。"""
+    target = str(target or "").strip().lower()
+    item = users_table.get_item(Key={"email": target}).get("Item")
+    if not item or item.get("status") not in (STATUS_PENDING, STATUS_REJECTED):
+        raise HttpError(404, "申請が見つかりません")
+    item.update({"status": STATUS_APPROVED if approve else STATUS_REJECTED, "added_by": email, "added_at": int(time.time())})
+    users_table.put_item(Item=item)
+    logger.info("%s request of %s by %s", "approve" if approve else "reject", target, email)
 
 
 def add_viewer(target, email):
@@ -447,7 +504,7 @@ def add_viewer(target, email):
         raise HttpError(400, "メールアドレスの形式が正しくありません")
     if target in ADMIN_EMAILS:
         raise HttpError(409, "すでに管理者です")
-    users_table.put_item(Item={"email": target, "added_by": email, "added_at": int(time.time())})
+    users_table.put_item(Item={"email": target, "status": STATUS_APPROVED, "added_by": email, "added_at": int(time.time())})
     logger.info("add viewer %s by %s", target, email)
 
 
@@ -523,6 +580,10 @@ def api(method, path, event, email, role):
             require_admin(role)
             add_viewer(data.get("email"), email)
             return json_response(list_viewers())
+        if path in ("/api/viewers/approve", "/api/viewers/reject"):
+            require_admin(role)
+            decide_request(data.get("email"), path.endswith("/approve"), email)
+            return json_response(list_viewers())
         if path == "/api/viewers/remove":
             require_admin(role)
             remove_viewer(data.get("email"), email)
@@ -554,11 +615,17 @@ def route(event):
         return redirect("/", cookies=[cookie(SESSION_COOKIE, "", 0)])
 
     email = read_session(config, get_cookies(event).get(SESSION_COOKIE, ""))
-    role = get_role(email) if email else None
+    role, request_status = get_access(email) if email else (None, "none")
 
     if path.startswith("/api/"):
         if not email:
             raise HttpError(401, "ログインが必要です")
+        # 閲覧の申請だけは、権限の無いログイン済みユーザーが使える
+        if (method, path) == ("POST", "/api/access/request"):
+            read_json(event)
+            if not role and request_status == "none":
+                request_access(email)
+            return json_response({"ok": True})
         if not role:
             raise HttpError(403, "このアカウントには閲覧権限がありません")
         return api(method, path, event, email, role)
@@ -567,7 +634,7 @@ def route(event):
         if not email:
             return page("login.html")
         if not role:
-            return page("denied.html", email=email)
+            return page("denied.html", email=email, state=request_status)
         return page("index.html")
 
     raise HttpError(404, "Not Found")
