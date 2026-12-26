@@ -90,6 +90,11 @@ Parameters:
     Default: ""
     Description: 停止前に GameConsoleFifo へ送るコマンド（例 exit）。サーバーが自分で終了するのを待ってから docker stop する
 
+  GameStatsFiles:
+    Type: String
+    Default: ""
+    Description: game-console の統計表示用に S3 へ定期コピーするファイル（データディレクトリからのパターン、カンマ区切り。例 *.wld）。空ならコピーしない
+
   GamePortFrom:
     Type: Number
 
@@ -124,6 +129,10 @@ Conditions:
   HasConsoleStop: !Not
     - !Equals
       - !Ref GameConsoleFifo
+      - ""
+  HasStatsFiles: !Not
+    - !Equals
+      - !Ref GameStatsFiles
       - ""
   AllowTcp: !Not
     - !Equals
@@ -248,6 +257,12 @@ Resources:
                   - logs:PutLogEvents
                 Resource: !Sub ${GameLogGroup.Arn}
               - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt StatsBucket.Arn
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${StatsBucket.Arn}/files/*
+              - Effect: Allow
                 Action: cloudwatch:PutMetricData
                 Resource: "*"
                 Condition:
@@ -291,188 +306,235 @@ Resources:
               Encrypted: true
               DeleteOnTermination: true
         UserData: !Base64
-          Fn::Sub: |
-            #!/bin/bash
-            set -euxo pipefail
+          Fn::Sub:
+            - |
+                #!/bin/bash
+                set -euxo pipefail
 
-            dnf install -y docker
+                dnf install -y docker
 
-            mkdir -p /etc/game /etc/docker /etc/systemd/system/docker.service.d
+                mkdir -p /etc/game /etc/docker /etc/systemd/system/docker.service.d
 
-            cat > /etc/game/game.conf <<'EOF'
-            REGION=${AWS::Region}
-            VOLUME_ID=${DataVolume}
-            PARAM_PREFIX=/${EnvironmentName}/${AppName}
-            CONTAINER_DATA_PATH=${GameDataPath}
-            LOG_GROUP=${GameLogGroup}
-            METRIC_SERVER=${EnvironmentName}-${AppName}
-            EOF
+                cat > /etc/game/game.conf <<'EOF'
+                REGION=${AWS::Region}
+                VOLUME_ID=${DataVolume}
+                PARAM_PREFIX=/${EnvironmentName}/${AppName}
+                CONTAINER_DATA_PATH=${GameDataPath}
+                LOG_GROUP=${GameLogGroup}
+                METRIC_SERVER=${EnvironmentName}-${AppName}
+                STATS_BUCKET=${StatsBucket}
+                STATS_FILES='${StatsFiles}'
+                EOF
 
-            # データ用 EBS を自分にアタッチしてマウントする（インスタンス置換時は旧インスタンスから外れるまで待つ）
-            cat > /usr/local/bin/game-volume <<'EOF'
-            #!/bin/bash
-            set -euo pipefail
-            . /etc/game/game.conf
-            TOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
-            INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
-            DEVICE=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(echo "$VOLUME_ID" | tr -d -)
-            until [ -e "$DEVICE" ]; do
-              STATE=$(aws ec2 describe-volumes --region "$REGION" --volume-ids "$VOLUME_ID" --query 'Volumes[0].State' --output text)
-              if [ "$STATE" = available ]; then
-                aws ec2 attach-volume --region "$REGION" --volume-id "$VOLUME_ID" --instance-id "$INSTANCE_ID" --device /dev/sdf || true
-              fi
-              sleep 5
-            done
-            blkid "$DEVICE" || mkfs -t xfs "$DEVICE"
-            mkdir -p /data
-            mountpoint -q /data || mount "$DEVICE" /data
-            mkdir -p /data/docker /data/game
-            EOF
+                # データ用 EBS を自分にアタッチしてマウントする（インスタンス置換時は旧インスタンスから外れるまで待つ）
+                cat > /usr/local/bin/game-volume <<'EOF'
+                #!/bin/bash
+                set -euo pipefail
+                . /etc/game/game.conf
+                TOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+                INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+                DEVICE=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(echo "$VOLUME_ID" | tr -d -)
+                until [ -e "$DEVICE" ]; do
+                  STATE=$(aws ec2 describe-volumes --region "$REGION" --volume-ids "$VOLUME_ID" --query 'Volumes[0].State' --output text)
+                  if [ "$STATE" = available ]; then
+                    aws ec2 attach-volume --region "$REGION" --volume-id "$VOLUME_ID" --instance-id "$INSTANCE_ID" --device /dev/sdf || true
+                  fi
+                  sleep 5
+                done
+                blkid "$DEVICE" || mkfs -t xfs "$DEVICE"
+                mkdir -p /data
+                mountpoint -q /data || mount "$DEVICE" /data
+                mkdir -p /data/docker /data/game
+                EOF
 
-            # 起動のたびに SSM から設定を取得してコンテナを起動する
-            cat > /usr/local/bin/game-run <<'EOF'
-            #!/bin/bash
-            set -euo pipefail
-            umask 077
-            . /etc/game/game.conf
-            aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/image" --query Parameter.Value --output text > /etc/game/image
-            aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/env" --query Parameter.Value --output text > /etc/game/game.env
-            aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/stop" --query Parameter.Value --output text > /etc/game/stop || echo - > /etc/game/stop
-            # パスワードなどリポジトリに置けない値は、手動で作る SecureString（<prefix>/secret-env、env-file 形式）から読む（無ければ何もしない）
-            if aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/secret-env" --with-decryption --query Parameter.Value --output text > /etc/game/secret.env 2> /dev/null; then
-              printf '\n' >> /etc/game/game.env
-              cat /etc/game/secret.env >> /etc/game/game.env
-            fi
-            rm -f /etc/game/secret.env
-            IMAGE=$(cat /etc/game/image)
-            docker rm -f game > /dev/null 2>&1 || true
-            docker pull "$IMAGE" || true
-            # コンテナのログは CloudWatch Logs にも送る（game-console から停止中でも見られる）。標準出力は journald にも残る
-            RC=0
-            docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" \
-              --log-driver awslogs --log-opt awslogs-region="$REGION" --log-opt awslogs-group="$LOG_GROUP" --log-opt awslogs-stream=game \
-              "$IMAGE" || RC=$?
-            # 125 = コンテナを開始できなかった（ログ送信の設定に問題がある場合など）。ゲームを止めないよう、ログ送信なしで起動し直す
-            if [ "$RC" -eq 125 ]; then
-              docker rm -f game > /dev/null 2>&1 || true
-              exec docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" "$IMAGE"
-            fi
-            exit "$RC"
-            EOF
+                # 起動のたびに SSM から設定を取得してコンテナを起動する
+                cat > /usr/local/bin/game-run <<'EOF'
+                #!/bin/bash
+                set -euo pipefail
+                umask 077
+                . /etc/game/game.conf
+                aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/image" --query Parameter.Value --output text > /etc/game/image
+                aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/env" --query Parameter.Value --output text > /etc/game/game.env
+                aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/stop" --query Parameter.Value --output text > /etc/game/stop || echo - > /etc/game/stop
+                # パスワードなどリポジトリに置けない値は、手動で作る SecureString（<prefix>/secret-env、env-file 形式）から読む（無ければ何もしない）
+                if aws ssm get-parameter --region "$REGION" --name "$PARAM_PREFIX/secret-env" --with-decryption --query Parameter.Value --output text > /etc/game/secret.env 2> /dev/null; then
+                  printf '\n' >> /etc/game/game.env
+                  cat /etc/game/secret.env >> /etc/game/game.env
+                fi
+                rm -f /etc/game/secret.env
+                IMAGE=$(cat /etc/game/image)
+                docker rm -f game > /dev/null 2>&1 || true
+                docker pull "$IMAGE" || true
+                # コンテナのログは CloudWatch Logs にも送る（game-console から停止中でも見られる）。標準出力は journald にも残る
+                RC=0
+                docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" \
+                  --log-driver awslogs --log-opt awslogs-region="$REGION" --log-opt awslogs-group="$LOG_GROUP" --log-opt awslogs-stream=game \
+                  "$IMAGE" || RC=$?
+                # 125 = コンテナを開始できなかった（ログ送信の設定に問題がある場合など）。ゲームを止めないよう、ログ送信なしで起動し直す
+                if [ "$RC" -eq 125 ]; then
+                  docker rm -f game > /dev/null 2>&1 || true
+                  exec docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" "$IMAGE"
+                fi
+                exit "$RC"
+                EOF
 
-            # 停止時: 必要ならコンソールに終了コマンドを送り、サーバーが保存して終了するのを待ってから止める
-            # （SIGTERM でワールドを保存しないイメージ向け。起動時に取得した設定を使い、停止中は AWS API を呼ばない）
-            cat > /usr/local/bin/game-stop <<'EOF'
-            #!/bin/bash
-            STOP=$(cat /etc/game/stop 2>/dev/null || echo -)
-            if [ "$STOP" != "-" ] && docker inspect game > /dev/null 2>&1; then
-              FIFO=${!STOP%% *}
-              CMD=${!STOP#* }
-              docker exec game sh -c 'printf "%s\n" "$2" > "$1"' _ "$FIFO" "$CMD" || true
-              timeout 90 docker wait game > /dev/null 2>&1 || true
-            fi
-            docker stop -t 30 game > /dev/null 2>&1 || true
-            EOF
+                # 停止時: 必要ならコンソールに終了コマンドを送り、サーバーが保存して終了するのを待ってから止める
+                # （SIGTERM でワールドを保存しないイメージ向け。起動時に取得した設定を使い、停止中は AWS API を呼ばない）
+                cat > /usr/local/bin/game-stop <<'EOF'
+                #!/bin/bash
+                STOP=$(cat /etc/game/stop 2>/dev/null || echo -)
+                if [ "$STOP" != "-" ] && docker inspect game > /dev/null 2>&1; then
+                  FIFO=${!STOP%% *}
+                  CMD=${!STOP#* }
+                  docker exec game sh -c 'printf "%s\n" "$2" > "$1"' _ "$FIFO" "$CMD" || true
+                  timeout 90 docker wait game > /dev/null 2>&1 || true
+                fi
+                docker stop -t 30 game > /dev/null 2>&1 || true
+                EOF
 
-            # 1 分ごとに CPU とメモリの使用率を CloudWatch に送る（game-console のグラフ用）
-            # EC2 の標準メトリクスにはメモリが無く、CPU も 5 分間隔なので、自前で送る
-            cat > /usr/local/bin/game-metrics <<'EOF'
-            #!/bin/bash
-            set -euo pipefail
-            . /etc/game/game.conf
-            PREV=/run/game-metrics.prev
-            DATA=()
-            # CPU: 前回実行時からの /proc/stat の差分（= 直近 1 分間の平均）
-            read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
-            TOTAL=$((user + nice + system + idle + iowait + irq + softirq + steal))
-            IDLE=$((idle + iowait))
-            if [ -f "$PREV" ]; then
-              read -r PREV_TOTAL PREV_IDLE < "$PREV"
-              if [ "$TOTAL" -gt "$PREV_TOTAL" ]; then
-                CPU=$(awk -v t=$((TOTAL - PREV_TOTAL)) -v i=$((IDLE - PREV_IDLE)) 'BEGIN { printf "%.1f", (t - i) * 100 / t }')
-                DATA+=("MetricName=CPUUtilization,Dimensions=[{Name=Server,Value=$METRIC_SERVER}],Unit=Percent,Value=$CPU")
-              fi
-            fi
-            echo "$TOTAL $IDLE" > "$PREV"
-            # メモリ: キャッシュを除いた実使用率
-            MEM=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { printf "%.1f", (t - a) * 100 / t }' /proc/meminfo)
-            DATA+=("MetricName=MemoryUtilization,Dimensions=[{Name=Server,Value=$METRIC_SERVER}],Unit=Percent,Value=$MEM")
-            aws cloudwatch put-metric-data --region "$REGION" --namespace GameServers --metric-data "${!DATA[@]}"
-            EOF
+                # 1 分ごとに CPU とメモリの使用率を CloudWatch に送る（game-console のグラフ用）
+                # EC2 の標準メトリクスにはメモリが無く、CPU も 5 分間隔なので、自前で送る
+                cat > /usr/local/bin/game-metrics <<'EOF'
+                #!/bin/bash
+                set -euo pipefail
+                . /etc/game/game.conf
+                PREV=/run/game-metrics.prev
+                DATA=()
+                # CPU: 前回実行時からの /proc/stat の差分（= 直近 1 分間の平均）
+                read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
+                TOTAL=$((user + nice + system + idle + iowait + irq + softirq + steal))
+                IDLE=$((idle + iowait))
+                if [ -f "$PREV" ]; then
+                  read -r PREV_TOTAL PREV_IDLE < "$PREV"
+                  if [ "$TOTAL" -gt "$PREV_TOTAL" ]; then
+                    CPU=$(awk -v t=$((TOTAL - PREV_TOTAL)) -v i=$((IDLE - PREV_IDLE)) 'BEGIN { printf "%.1f", (t - i) * 100 / t }')
+                    DATA+=("MetricName=CPUUtilization,Dimensions=[{Name=Server,Value=$METRIC_SERVER}],Unit=Percent,Value=$CPU")
+                  fi
+                fi
+                echo "$TOTAL $IDLE" > "$PREV"
+                # メモリ: キャッシュを除いた実使用率
+                MEM=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { printf "%.1f", (t - a) * 100 / t }' /proc/meminfo)
+                DATA+=("MetricName=MemoryUtilization,Dimensions=[{Name=Server,Value=$METRIC_SERVER}],Unit=Percent,Value=$MEM")
+                aws cloudwatch put-metric-data --region "$REGION" --namespace GameServers --metric-data "${!DATA[@]}"
+                EOF
 
-            chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run /usr/local/bin/game-stop /usr/local/bin/game-metrics
+                # 統計表示用のファイル（ワールドファイルなど）を S3 にコピーする。5 分ごとと停止時に実行し、変更があったものだけ送る
+                cat > /usr/local/bin/game-sync <<'EOF'
+                #!/bin/bash
+                set -euo pipefail
+                . /etc/game/game.conf
+                if [ "$STATS_FILES" = "-" ]; then
+                  exit 0
+                fi
+                ARGS=(--exclude "*")
+                IFS=, read -r -a PATTERNS <<< "$STATS_FILES"
+                for PATTERN in "${!PATTERNS[@]}"; do
+                  ARGS+=(--include "$PATTERN")
+                done
+                aws s3 sync /data/game "s3://$STATS_BUCKET/files" --region "$REGION" --only-show-errors "${!ARGS[@]}"
+                EOF
 
-            cat > /etc/systemd/system/game-metrics.service <<'EOF'
-            [Unit]
-            Description=Publish CPU and memory utilization
+                chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run /usr/local/bin/game-stop /usr/local/bin/game-metrics /usr/local/bin/game-sync
 
-            [Service]
-            Type=oneshot
-            ExecStart=/usr/local/bin/game-metrics
-            EOF
+                cat > /etc/systemd/system/game-sync.service <<'EOF'
+                [Unit]
+                Description=Copy game stats files to S3
+                After=game-volume.service
 
-            cat > /etc/systemd/system/game-metrics.timer <<'EOF'
-            [Unit]
-            Description=Publish CPU and memory utilization every minute
+                [Service]
+                Type=oneshot
+                ExecStart=/usr/local/bin/game-sync
+                EOF
 
-            [Timer]
-            OnBootSec=60
-            OnUnitActiveSec=60
-            AccuracySec=5
+                cat > /etc/systemd/system/game-sync.timer <<'EOF'
+                [Unit]
+                Description=Copy game stats files to S3 every 5 minutes
 
-            [Install]
-            WantedBy=timers.target
-            EOF
+                [Timer]
+                OnBootSec=300
+                OnUnitActiveSec=300
+                AccuracySec=30
 
-            cat > /etc/systemd/system/game-volume.service <<'EOF'
-            [Unit]
-            Description=Attach and mount game data volume
-            Wants=network-online.target
-            After=network-online.target
-            Before=docker.service
+                [Install]
+                WantedBy=timers.target
+                EOF
 
-            [Service]
-            Type=oneshot
-            RemainAfterExit=yes
-            ExecStart=/usr/local/bin/game-volume
-            TimeoutStartSec=infinity
+                cat > /etc/systemd/system/game-metrics.service <<'EOF'
+                [Unit]
+                Description=Publish CPU and memory utilization
 
-            [Install]
-            WantedBy=multi-user.target
-            EOF
+                [Service]
+                Type=oneshot
+                ExecStart=/usr/local/bin/game-metrics
+                EOF
 
-            # コンテナイメージもデータ用 EBS に置く（ルートボリュームを最小にし、再起動時の pull も差分だけにする）
-            cat > /etc/docker/daemon.json <<'EOF'
-            {"data-root": "/data/docker", "log-driver": "journald"}
-            EOF
+                cat > /etc/systemd/system/game-metrics.timer <<'EOF'
+                [Unit]
+                Description=Publish CPU and memory utilization every minute
 
-            cat > /etc/systemd/system/docker.service.d/game.conf <<'EOF'
-            [Unit]
-            Requires=game-volume.service
-            After=game-volume.service
-            EOF
+                [Timer]
+                OnBootSec=60
+                OnUnitActiveSec=60
+                AccuracySec=5
 
-            cat > /etc/systemd/system/game.service <<'EOF'
-            [Unit]
-            Description=Game server container
-            Requires=docker.service game-volume.service
-            After=docker.service game-volume.service
+                [Install]
+                WantedBy=timers.target
+                EOF
 
-            [Service]
-            ExecStart=/usr/local/bin/game-run
-            ExecStop=/usr/local/bin/game-stop
-            TimeoutStopSec=150
-            Restart=on-failure
-            RestartSec=10
+                cat > /etc/systemd/system/game-volume.service <<'EOF'
+                [Unit]
+                Description=Attach and mount game data volume
+                Wants=network-online.target
+                After=network-online.target
+                Before=docker.service
 
-            [Install]
-            WantedBy=multi-user.target
-            EOF
+                [Service]
+                Type=oneshot
+                RemainAfterExit=yes
+                ExecStart=/usr/local/bin/game-volume
+                TimeoutStartSec=infinity
 
-            systemctl daemon-reload
-            systemctl enable game-volume.service docker.service game.service game-metrics.timer
-            systemctl start --no-block game-metrics.timer
-            systemctl start --no-block game.service
+                [Install]
+                WantedBy=multi-user.target
+                EOF
+
+                # コンテナイメージもデータ用 EBS に置く（ルートボリュームを最小にし、再起動時の pull も差分だけにする）
+                cat > /etc/docker/daemon.json <<'EOF'
+                {"data-root": "/data/docker", "log-driver": "journald"}
+                EOF
+
+                cat > /etc/systemd/system/docker.service.d/game.conf <<'EOF'
+                [Unit]
+                Requires=game-volume.service
+                After=game-volume.service
+                EOF
+
+                cat > /etc/systemd/system/game.service <<'EOF'
+                [Unit]
+                Description=Game server container
+                Requires=docker.service game-volume.service
+                After=docker.service game-volume.service
+
+                [Service]
+                ExecStart=/usr/local/bin/game-run
+                ExecStop=/usr/local/bin/game-stop
+                ExecStopPost=-/usr/local/bin/game-sync
+                TimeoutStopSec=150
+                Restart=on-failure
+                RestartSec=10
+
+                [Install]
+                WantedBy=multi-user.target
+                EOF
+
+                systemctl daemon-reload
+                systemctl enable game-volume.service docker.service game.service game-metrics.timer game-sync.timer
+                systemctl start --no-block game-metrics.timer game-sync.timer
+                systemctl start --no-block game.service
+            - StatsFiles: !If
+                - HasStatsFiles
+                - !Ref GameStatsFiles
+                - "-"
 
   Instance:
     Type: AWS::EC2::Instance
@@ -642,7 +704,21 @@ Resources:
     DeletionPolicy: Delete
     Properties:
       LogGroupName: !Sub /game/${EnvironmentName}-${AppName}
-      RetentionInDays: 14
+      # game-console が入退室の記録からプレイ時間を集計するので、長く残す（量はわずか）
+      RetentionInDays: 1827
+
+  # 統計表示用のファイル置き場（game-console が <スタック名>-stats-<アカウント ID> の規約で参照する）
+  StatsBucket:
+    Type: AWS::S3::Bucket
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: Retain
+    Properties:
+      BucketName: !Sub ${EnvironmentName}-${AppName}-stats-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
 
   DnsFunctionLogGroup:
     Type: AWS::Logs::LogGroup

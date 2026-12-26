@@ -57,6 +57,45 @@
     <p class="muted small-text">サーバーの起動中、1 分ごとに記録されます。停止していた時間帯は線が途切れます。</p>
   </section>
 
+  <section id="stats" hidden>
+    <div class="section-head">
+      <h2>ゲーム内の統計</h2>
+      <div class="controls">
+        <select id="stats-server" aria-label="サーバー"></select>
+        <span id="stats-updated" class="muted small-text"></span>
+      </div>
+    </div>
+    <div class="stats-grid">
+      <article class="card">
+        <h3>プレイヤー</h3>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>名前</th><th>プレイ時間</th><th>接続</th><th>最終ログイン</th></tr></thead>
+            <tbody id="stats-players"></tbody>
+          </table>
+        </div>
+        <p class="muted small-text">サーバーのログにある入退室の記録から集計しています。</p>
+      </article>
+      <article class="card">
+        <h3>ワールド</h3>
+        <dl id="stats-world" class="facts"></dl>
+        <h3>ボスの討伐</h3>
+        <ul id="stats-bosses" class="bosses"></ul>
+      </article>
+      <article class="card wide">
+        <div class="section-head">
+          <h3>倒した敵（全員の合計）</h3>
+          <label><input type="checkbox" id="stats-all"> すべて表示</label>
+        </div>
+        <table class="table kills">
+          <thead><tr><th>敵</th><th>討伐数</th><th aria-hidden="true"></th></tr></thead>
+          <tbody id="stats-kills"></tbody>
+        </table>
+        <p class="muted small-text">ワールドの図鑑（ベスティアリ）の記録です。バニラのサーバーはプレイヤーごとの討伐数を持っていないため、全員の合計になります。ワールドの保存（数分ごとと停止時）に合わせて更新されます。</p>
+      </article>
+    </div>
+  </section>
+
   <section>
     <div class="section-head">
       <h2>ログ</h2>

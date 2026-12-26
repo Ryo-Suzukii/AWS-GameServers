@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import boto3
+import terraria
 from botocore.exceptions import ClientError
 
 logger = logging.getLogger()
@@ -32,6 +33,7 @@ ADMIN_EMAILS = {e.strip().lower() for e in os.environ["ADMIN_EMAILS"].split(",")
 TARGET_REGION = os.environ["TARGET_REGION"]
 LOG_GROUP_PREFIX = os.environ["LOG_GROUP_PREFIX"]
 LOG_STREAM = "game"
+STATS_BUCKET_TEMPLATE = os.environ["STATS_BUCKET_TEMPLATE"]
 
 SESSION_COOKIE = "__Host-session"
 STATE_COOKIE = "__Host-oauth-state"
@@ -71,6 +73,11 @@ users_table = boto3.resource("dynamodb").Table(os.environ["USERS_TABLE"])
 ec2 = boto3.client("ec2", region_name=TARGET_REGION)
 logs = boto3.client("logs", region_name=TARGET_REGION)
 cloudwatch = boto3.client("cloudwatch", region_name=TARGET_REGION)
+s3 = boto3.client("s3", region_name=TARGET_REGION)
+
+# ゲーム内の統計に対応しているゲーム（表示名 → 集計関数）。結果は少しの間キャッシュする
+STATS_CACHE_SECONDS = 30
+_stats_cache = {}
 
 _oauth_config = None
 
@@ -264,6 +271,7 @@ def list_servers():
                         "name": tags.get("Name", instance["InstanceId"]),
                         # スタック名（<env>-<project>-game-<ゲーム名>）からゲーム名を取り出して表示名にする
                         "displayName": tags.get("Name", instance["InstanceId"]).rsplit("-game-", 1)[-1],
+                        "hasStats": tags.get("Name", "").rsplit("-game-", 1)[-1] in STATS_PROVIDERS,
                         "fqdn": tags["GameFqdn"],
                         "instanceId": instance["InstanceId"],
                         "instanceType": instance["InstanceType"],
@@ -345,6 +353,60 @@ def get_logs(name, limit):
             return []
         raise
     return [{"t": e["timestamp"], "m": ANSI_RE.sub("", e["message"]).rstrip()} for e in res["events"]]
+
+
+def terraria_stats(server):
+    """Terraria: 入退室のログからプレイ時間、S3 にコピーされたワールドファイルから図鑑の記録を出す。"""
+    events = []
+    kwargs = {"logGroupName": LOG_GROUP_PREFIX + server["name"], "logStreamNames": [LOG_STREAM], "filterPattern": terraria.LOG_FILTER}
+    try:
+        while True:
+            res = logs.filter_log_events(**kwargs)
+            events.extend({"t": e["timestamp"], "m": ANSI_RE.sub("", e["message"]).strip()} for e in res["events"])
+            if "nextToken" not in res:
+                break
+            kwargs["nextToken"] = res["nextToken"]
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ResourceNotFoundException":
+            raise
+    events.sort(key=lambda e: e["t"])
+    players = terraria.player_stats(events, int(time.time() * 1000), server["state"] == "running")
+
+    world = None
+    bucket = STATS_BUCKET_TEMPLATE.replace("{name}", server["name"])
+    try:
+        objects = s3.list_objects_v2(Bucket=bucket, Prefix="files/").get("Contents", [])
+        worlds = [o for o in objects if o["Key"].endswith(".wld")]
+        if worlds:
+            latest = max(worlds, key=lambda o: o["LastModified"])
+
+            def read_range(start, end):
+                return s3.get_object(Bucket=bucket, Key=latest["Key"], Range=f"bytes={start}-{end - 1}")["Body"].read()
+
+            world = terraria.world_summary(terraria.parse_world(read_range, latest["Size"]))
+            world["savedAt"] = int(latest["LastModified"].timestamp() * 1000)
+    except ClientError as e:
+        if e.response["Error"]["Code"] not in ("NoSuchBucket", "NoSuchKey", "AccessDenied"):
+            raise
+    except terraria.WorldFormatError:
+        # 保存の途中でコピーされた場合など。次のコピーで直るので、プレイ時間だけ返す
+        logger.exception("failed to parse world file")
+    return {"players": players, "world": world}
+
+
+STATS_PROVIDERS = {"terraria": terraria_stats}
+
+
+def get_stats(name):
+    server = find_server(name)
+    if not server["hasStats"]:
+        raise HttpError(404, "このゲームの統計には対応していません")
+    cached = _stats_cache.get(name)
+    if cached and cached[0] > time.time() and cached[1] == server["state"]:
+        return cached[2]
+    stats = STATS_PROVIDERS[server["displayName"]](server)
+    _stats_cache[name] = (time.time() + STATS_CACHE_SECONDS, server["state"], stats)
+    return stats
 
 
 def start_server(name, email):
@@ -442,6 +504,8 @@ def api(method, path, event, email, role):
         if minutes not in METRIC_RANGES:
             raise HttpError(400, "minutes が不正です")
         return json_response(get_metrics(params.get("server", ""), minutes))
+    if route == ("GET", "/api/stats"):
+        return json_response(get_stats(params.get("server", "")))
     if route == ("GET", "/api/viewers"):
         require_admin(role)
         return json_response(list_viewers())

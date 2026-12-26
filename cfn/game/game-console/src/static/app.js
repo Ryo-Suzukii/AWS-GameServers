@@ -4,6 +4,8 @@ const STATE_LABELS = { running: "起動中", pending: "起動処理中", stoppin
 const SERVERS_INTERVAL = 15000
 const LOG_INTERVAL = 5000
 const METRICS_INTERVAL = 60000
+const STATS_INTERVAL = 60000
+const KILLS_SHOWN = 15
 const SVG_NS = "http://www.w3.org/2000/svg"
 const CHARTS = [
   { id: "chart-cpu", key: "cpu", title: "CPU 使用率" },
@@ -14,6 +16,7 @@ const $ = (id) => document.getElementById(id)
 let me = null
 let servers = []
 let metrics = null
+let stats = null
 
 function el(tag, props = {}, children = []) {
   const node = Object.assign(document.createElement(tag), props)
@@ -96,6 +99,15 @@ function renderServers() {
     // 初回は起動中のサーバーを表示する
     else select.value = (servers.find((s) => s.state === "running") || servers[0] || {}).name || ""
   }
+
+  // ゲーム内の統計は、対応しているゲームのサーバーがあるときだけ表示する
+  const withStats = servers.filter((s) => s.hasStats)
+  const statsSelect = $("stats-server")
+  const currentStats = statsSelect.value
+  statsSelect.replaceChildren(...withStats.map((s) => el("option", { value: s.name, textContent: s.displayName })))
+  if (withStats.some((s) => s.name === currentStats)) statsSelect.value = currentStats
+  statsSelect.hidden = withStats.length < 2
+  $("stats").hidden = withStats.length === 0
 }
 
 async function loadServers() {
@@ -242,6 +254,77 @@ async function loadMetrics() {
 }
 
 // ---------------------------------------------------------------------------
+// ゲーム内の統計
+// ---------------------------------------------------------------------------
+function formatPlayTime(seconds) {
+  const minutes = Math.floor(seconds / 60)
+  return minutes < 60 ? `${minutes} 分` : `${Math.floor(minutes / 60)} 時間 ${minutes % 60} 分`
+}
+
+function renderStats() {
+  if (!stats) return
+  const players = stats.players.map((p) =>
+    el("tr", {}, [
+      el("td", {}, [p.name, ...(p.online ? [el("span", { className: "badge running online", textContent: "オンライン" })] : [])]),
+      el("td", { className: "num", textContent: formatPlayTime(p.seconds) }),
+      el("td", { className: "num", textContent: `${p.sessions} 回` }),
+      el("td", { className: "num", textContent: p.online ? "今" : formatTime(p.lastSeen, true) }),
+    ]),
+  )
+  const empty = (text, span) => el("tr", {}, [el("td", { className: "muted", colSpan: span, textContent: text })])
+  $("stats-players").replaceChildren(...(players.length ? players : [empty("まだ記録がありません（誰かが参加すると表示されます）", 4)]))
+
+  const world = stats.world
+  const facts = world
+    ? [
+        ["名前", world.name],
+        ["サイズ", world.size],
+        ["難易度", world.difficulty],
+        ["シード", world.seed],
+        ["倒した敵", `${world.totalKills.toLocaleString()} 体（${world.kinds} 種類）`],
+        ["図鑑で遭遇", `${world.sights} 種類`],
+        ["最後の保存", formatTime(world.savedAt, true)],
+      ]
+    : [["状態", "ワールドのデータがまだありません（サーバーを起動して数分たつと表示されます）"]]
+  $("stats-world").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]))
+
+  // 状態は色だけに頼らず、記号と文字でも示す
+  $("stats-bosses").replaceChildren(
+    ...(world ? world.bosses : []).map((b) =>
+      el("li", { className: b.count > 0 ? "done" : "todo" }, [
+        el("span", { className: "mark", textContent: b.count > 0 ? "✓" : "–" }),
+        el("span", { textContent: b.label }),
+        el("span", { className: "count", textContent: b.count > 0 ? "討伐済み" : "未討伐" }),
+      ]),
+    ),
+  )
+
+  const kills = world ? world.kills : []
+  const shown = $("stats-all").checked ? kills : kills.slice(0, KILLS_SHOWN)
+  const max = kills.length ? kills[0].count : 1
+  const rows = shown.map((k) => {
+    const bar = el("span", { className: "bar" })
+    bar.style.width = `${(k.count / max) * 100}%`
+    return el("tr", { title: k.id }, [el("td", { textContent: k.label }), el("td", { textContent: k.count.toLocaleString() }), el("td", {}, [bar])])
+  })
+  $("stats-kills").replaceChildren(...(rows.length ? rows : [empty("まだ記録がありません", 3)]))
+  $("stats-all").parentElement.hidden = kills.length <= KILLS_SHOWN
+  $("stats-updated").textContent = `${new Date().toLocaleTimeString()} 更新`
+}
+
+async function loadStats() {
+  const server = $("stats-server").value
+  if (!server) return
+  try {
+    stats = await api(`/api/stats?server=${encodeURIComponent(server)}`)
+    renderStats()
+    showError("")
+  } catch (e) {
+    showError(e.message)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ログ
 // ---------------------------------------------------------------------------
 function selectLog(name) {
@@ -334,7 +417,10 @@ async function main() {
 
   renderMetrics()
   await loadServers()
-  await Promise.all([loadMetrics(), loadLog()])
+  await Promise.all([loadMetrics(), loadLog(), loadStats()])
+  setInterval(() => document.hidden || loadStats(), STATS_INTERVAL)
+  $("stats-server").addEventListener("change", loadStats)
+  $("stats-all").addEventListener("change", renderStats)
   setInterval(() => document.hidden || loadMetrics(), METRICS_INTERVAL)
   for (const id of ["metric-server", "metric-range"]) $(id).addEventListener("change", loadMetrics)
   let resizeTimer = null
