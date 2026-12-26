@@ -248,6 +248,12 @@ Resources:
                   - logs:PutLogEvents
                 Resource: !Sub ${GameLogGroup.Arn}
               - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: GameServers
+              - Effect: Allow
                 Action: ec2:DescribeVolumes
                 Resource: "*"
               - Effect: Allow
@@ -299,6 +305,7 @@ Resources:
             PARAM_PREFIX=/${EnvironmentName}/${AppName}
             CONTAINER_DATA_PATH=${GameDataPath}
             LOG_GROUP=${GameLogGroup}
+            METRIC_SERVER=${EnvironmentName}-${AppName}
             EOF
 
             # データ用 EBS を自分にアタッチしてマウントする（インスタンス置換時は旧インスタンスから外れるまで待つ）
@@ -367,7 +374,55 @@ Resources:
             docker stop -t 30 game > /dev/null 2>&1 || true
             EOF
 
-            chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run /usr/local/bin/game-stop
+            # 1 分ごとに CPU とメモリの使用率を CloudWatch に送る（game-console のグラフ用）
+            # EC2 の標準メトリクスにはメモリが無く、CPU も 5 分間隔なので、自前で送る
+            cat > /usr/local/bin/game-metrics <<'EOF'
+            #!/bin/bash
+            set -euo pipefail
+            . /etc/game/game.conf
+            PREV=/run/game-metrics.prev
+            DATA=()
+            # CPU: 前回実行時からの /proc/stat の差分（= 直近 1 分間の平均）
+            read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
+            TOTAL=$((user + nice + system + idle + iowait + irq + softirq + steal))
+            IDLE=$((idle + iowait))
+            if [ -f "$PREV" ]; then
+              read -r PREV_TOTAL PREV_IDLE < "$PREV"
+              if [ "$TOTAL" -gt "$PREV_TOTAL" ]; then
+                CPU=$(awk -v t=$((TOTAL - PREV_TOTAL)) -v i=$((IDLE - PREV_IDLE)) 'BEGIN { printf "%.1f", (t - i) * 100 / t }')
+                DATA+=("MetricName=CPUUtilization,Dimensions=[{Name=Server,Value=$METRIC_SERVER}],Unit=Percent,Value=$CPU")
+              fi
+            fi
+            echo "$TOTAL $IDLE" > "$PREV"
+            # メモリ: キャッシュを除いた実使用率
+            MEM=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { printf "%.1f", (t - a) * 100 / t }' /proc/meminfo)
+            DATA+=("MetricName=MemoryUtilization,Dimensions=[{Name=Server,Value=$METRIC_SERVER}],Unit=Percent,Value=$MEM")
+            aws cloudwatch put-metric-data --region "$REGION" --namespace GameServers --metric-data "${!DATA[@]}"
+            EOF
+
+            chmod +x /usr/local/bin/game-volume /usr/local/bin/game-run /usr/local/bin/game-stop /usr/local/bin/game-metrics
+
+            cat > /etc/systemd/system/game-metrics.service <<'EOF'
+            [Unit]
+            Description=Publish CPU and memory utilization
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/bin/game-metrics
+            EOF
+
+            cat > /etc/systemd/system/game-metrics.timer <<'EOF'
+            [Unit]
+            Description=Publish CPU and memory utilization every minute
+
+            [Timer]
+            OnBootSec=60
+            OnUnitActiveSec=60
+            AccuracySec=5
+
+            [Install]
+            WantedBy=timers.target
+            EOF
 
             cat > /etc/systemd/system/game-volume.service <<'EOF'
             [Unit]
@@ -415,7 +470,8 @@ Resources:
             EOF
 
             systemctl daemon-reload
-            systemctl enable game-volume.service docker.service game.service
+            systemctl enable game-volume.service docker.service game.service game-metrics.timer
+            systemctl start --no-block game-metrics.timer
             systemctl start --no-block game.service
 
   Instance:

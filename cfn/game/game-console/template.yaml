@@ -118,6 +118,10 @@ Resources:
             - Effect: Allow
               Action: ec2:DescribeInstances
               Resource: "*"
+            # CPU / メモリ使用率のグラフ用（GetMetricData はリソース単位の制限ができない）
+            - Effect: Allow
+              Action: cloudwatch:GetMetricData
+              Resource: "*"
             - Effect: Allow
               Action:
                 - ec2:StartInstances

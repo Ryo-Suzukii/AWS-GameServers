@@ -3,10 +3,17 @@
 const STATE_LABELS = { running: "起動中", pending: "起動処理中", stopping: "停止処理中", stopped: "停止中" }
 const SERVERS_INTERVAL = 15000
 const LOG_INTERVAL = 5000
+const METRICS_INTERVAL = 60000
+const SVG_NS = "http://www.w3.org/2000/svg"
+const CHARTS = [
+  { id: "chart-cpu", key: "cpu", title: "CPU 使用率" },
+  { id: "chart-mem", key: "mem", title: "メモリ使用率" },
+]
 
 const $ = (id) => document.getElementById(id)
 let me = null
 let servers = []
+let metrics = null
 
 function el(tag, props = {}, children = []) {
   const node = Object.assign(document.createElement(tag), props)
@@ -59,6 +66,8 @@ function renderServers() {
       ["アドレス", s.fqdn],
       ["IP", s.publicIp || "-"],
       ["稼働時間", s.launchTime ? formatDuration(Date.now() - new Date(s.launchTime)) : "-"],
+      ["CPU", s.cpu == null ? "-" : `${s.cpu.toFixed(1)}%`],
+      ["メモリ", s.mem == null ? "-" : `${s.mem.toFixed(1)}%`],
       ["タイプ", s.instanceType],
     ]
     const actions = [el("button", { className: "button small", type: "button", textContent: "ログを見る", onclick: () => selectLog(s.name) })]
@@ -80,12 +89,13 @@ function renderServers() {
   $("servers").replaceChildren(...(cards.length ? cards : [el("p", { className: "muted", textContent: "サーバーがありません" })]))
   $("servers-updated").textContent = `${new Date().toLocaleTimeString()} 更新`
 
-  const select = $("log-server")
-  const current = select.value
-  select.replaceChildren(...servers.map((s) => el("option", { value: s.name, textContent: s.displayName })))
-  if (servers.some((s) => s.name === current)) select.value = current
-  // 初回は起動中のサーバーのログを表示する
-  else select.value = (servers.find((s) => s.state === "running") || servers[0] || {}).name || ""
+  for (const select of [$("log-server"), $("metric-server")]) {
+    const current = select.value
+    select.replaceChildren(...servers.map((s) => el("option", { value: s.name, textContent: s.displayName })))
+    if (servers.some((s) => s.name === current)) select.value = current
+    // 初回は起動中のサーバーを表示する
+    else select.value = (servers.find((s) => s.state === "running") || servers[0] || {}).name || ""
+  }
 }
 
 async function loadServers() {
@@ -108,6 +118,127 @@ async function serverAction(button, action, server) {
     showError(e.message)
   }
   await loadServers()
+}
+
+// ---------------------------------------------------------------------------
+// CPU・メモリのグラフ（時系列の折れ線。縦軸は 0〜100% で固定）
+// ---------------------------------------------------------------------------
+function svg(tag, attrs = {}) {
+  const node = document.createElementNS(SVG_NS, tag)
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+  return node
+}
+
+function formatTime(t, withDate) {
+  const options = withDate ? { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" }
+  return new Date(t).toLocaleString([], options)
+}
+
+function drawChart(chart) {
+  const box = $(chart.id)
+  const points = metrics ? metrics[chart.key] : []
+  const latest = points.length ? points[points.length - 1] : null
+  const head = el("div", { className: "chart-head" }, [
+    el("span", { className: "chart-title", textContent: chart.title }),
+    el("span", { className: "chart-value" }, latest ? [el("small", { textContent: `${formatTime(latest[0])} 時点` }), `${latest[1].toFixed(1)}%`] : []),
+  ])
+  if (!points.length) {
+    const message = metrics ? "この期間のデータはありません（サーバーの起動中に記録されます）" : "読み込み中…"
+    box.replaceChildren(head, el("div", { className: "chart-empty muted", textContent: message }))
+    chart.hover = null
+    return
+  }
+
+  const width = Math.max(box.clientWidth - 32, 200)
+  const height = 180
+  const m = { left: 38, right: 10, top: 8, bottom: 22 }
+  const x = (t) => m.left + ((t - metrics.start) / (metrics.end - metrics.start)) * (width - m.left - m.right)
+  const y = (v) => m.top + (1 - Math.min(v, 100) / 100) * (height - m.top - m.bottom)
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `${chart.title}の推移。最新は ${latest[1].toFixed(1)}%` })
+
+  for (const v of [0, 25, 50, 75, 100]) {
+    root.append(svg("line", { class: "grid", x1: m.left, x2: width - m.right, y1: y(v), y2: y(v) }))
+    const label = svg("text", { class: "tick", x: m.left - 6, y: y(v) + 4, "text-anchor": "end" })
+    label.textContent = `${v}%`
+    root.append(label)
+  }
+  const ticks = width < 420 ? 3 : 5
+  for (let i = 0; i < ticks; i++) {
+    const t = metrics.start + ((metrics.end - metrics.start) * i) / (ticks - 1)
+    const label = svg("text", { class: "tick", x: x(t), y: height - 5, "text-anchor": i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" })
+    label.textContent = formatTime(t)
+    root.append(label)
+  }
+
+  // 記録が途切れた（サーバーが停止していた）区間では線をつながない
+  const gap = metrics.period * 1000 * 2.5
+  let d = ""
+  points.forEach(([t, v], i) => {
+    const isStart = i === 0 || t - points[i - 1][0] > gap
+    const isAlone = isStart && (i === points.length - 1 || points[i + 1][0] - t > gap)
+    d += `${isStart ? "M" : "L"}${x(t).toFixed(1)},${y(v).toFixed(1)}`
+    if (isAlone) d += "h0.01"
+  })
+  root.append(svg("path", { class: "line", d }))
+
+  const crosshair = svg("line", { class: "crosshair", y1: m.top, y2: height - m.bottom, visibility: "hidden" })
+  const dot = svg("circle", { class: "dot", r: 4.5, visibility: "hidden" })
+  root.append(crosshair, dot)
+  const tip = el("div", { className: "chart-tip", hidden: true })
+  box.replaceChildren(head, root, tip)
+
+  // 時刻 t に最も近い点を強調する（t が null なら消す）。2 つのグラフで同じ時刻を指す
+  chart.hover = (t) => {
+    const point = t == null ? null : points.reduce((a, b) => (Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a))
+    const visible = point && Math.abs(point[0] - t) <= gap
+    crosshair.setAttribute("visibility", visible ? "visible" : "hidden")
+    dot.setAttribute("visibility", visible ? "visible" : "hidden")
+    tip.hidden = !visible
+    if (!visible) return
+    const px = x(point[0])
+    crosshair.setAttribute("x1", px)
+    crosshair.setAttribute("x2", px)
+    dot.setAttribute("cx", px)
+    dot.setAttribute("cy", y(point[1]))
+    tip.replaceChildren(el("span", { className: "key" }), el("strong", { textContent: `${point[1].toFixed(1)}%` }), formatTime(point[0], true))
+    // SVG 要素には offsetTop / offsetLeft が無いので、カードとの位置の差から求める
+    const rootRect = root.getBoundingClientRect()
+    const boxRect = box.getBoundingClientRect()
+    const left = rootRect.left - boxRect.left + (px / width) * rootRect.width
+    tip.style.top = `${rootRect.top - boxRect.top - 6}px`
+    tip.style.left = `${Math.min(Math.max(left - tip.offsetWidth / 2, 4), box.clientWidth - tip.offsetWidth - 4)}px`
+  }
+  const move = (event) => {
+    const rect = root.getBoundingClientRect()
+    const px = ((event.clientX - rect.left) / rect.width) * width
+    const t = metrics.start + ((px - m.left) / (width - m.left - m.right)) * (metrics.end - metrics.start)
+    for (const c of CHARTS) c.hover?.(t)
+  }
+  root.addEventListener("pointermove", move)
+  root.addEventListener("pointerdown", move)
+  root.addEventListener("pointerleave", () => CHARTS.forEach((c) => c.hover?.(null)))
+}
+
+function renderMetrics() {
+  CHARTS.forEach(drawChart)
+  const rows = new Map()
+  for (const { key } of CHARTS) for (const [t, v] of metrics ? metrics[key] : []) rows.set(t, { ...rows.get(t), [key]: v })
+  const cell = (v) => el("td", { textContent: v == null ? "-" : `${v.toFixed(1)}%` })
+  $("metric-rows").replaceChildren(
+    ...[...rows.entries()].sort((a, b) => b[0] - a[0]).map(([t, r]) => el("tr", {}, [el("td", { textContent: formatTime(t, true) }), cell(r.cpu), cell(r.mem)])),
+  )
+}
+
+async function loadMetrics() {
+  const server = $("metric-server").value
+  if (!server) return
+  try {
+    metrics = await api(`/api/metrics?server=${encodeURIComponent(server)}&minutes=${$("metric-range").value}`)
+    renderMetrics()
+    showError("")
+  } catch (e) {
+    showError(e.message)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -201,8 +332,16 @@ async function main() {
   }
   $("me").textContent = `${me.email}（${me.role === "admin" ? "管理者" : "閲覧者"}）`
 
+  renderMetrics()
   await loadServers()
-  await loadLog()
+  await Promise.all([loadMetrics(), loadLog()])
+  setInterval(() => document.hidden || loadMetrics(), METRICS_INTERVAL)
+  for (const id of ["metric-server", "metric-range"]) $(id).addEventListener("change", loadMetrics)
+  let resizeTimer = null
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(renderMetrics, 150)
+  })
   setInterval(() => document.hidden || loadServers(), SERVERS_INTERVAL)
   setInterval(() => document.hidden || !$("log-auto").checked || loadLog(), LOG_INTERVAL)
 

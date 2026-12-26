@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import boto3
@@ -36,6 +37,12 @@ SESSION_COOKIE = "__Host-session"
 STATE_COOKIE = "__Host-oauth-state"
 SESSION_SECONDS = 7 * 24 * 3600
 MAX_LOG_LINES = 500
+
+# ゲームサーバーが 1 分ごとに送っている CPU / メモリ使用率（game-server.yaml の game-metrics）
+METRIC_NAMESPACE = "GameServers"
+METRICS = {"cpu": "CPUUtilization", "mem": "MemoryUtilization"}
+# 表示範囲（分）ごとの集計間隔（秒）
+METRIC_RANGES = {60: 60, 180: 60, 720: 300, 1440: 300}
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -63,6 +70,7 @@ ssm = boto3.client("ssm")
 users_table = boto3.resource("dynamodb").Table(os.environ["USERS_TABLE"])
 ec2 = boto3.client("ec2", region_name=TARGET_REGION)
 logs = boto3.client("logs", region_name=TARGET_REGION)
+cloudwatch = boto3.client("cloudwatch", region_name=TARGET_REGION)
 
 _oauth_config = None
 
@@ -264,7 +272,56 @@ def list_servers():
                         "launchTime": instance["LaunchTime"].isoformat() if state in ("pending", "running") else None,
                     }
                 )
+    add_latest_metrics(servers)
     return sorted(servers, key=lambda s: s["fqdn"])
+
+
+def metric_query(query_id, server_name, metric, period):
+    return {
+        "Id": query_id,
+        "MetricStat": {
+            "Metric": {"Namespace": METRIC_NAMESPACE, "MetricName": METRICS[metric], "Dimensions": [{"Name": "Server", "Value": server_name}]},
+            "Period": period,
+            "Stat": "Average",
+        },
+    }
+
+
+def add_latest_metrics(servers):
+    """起動中のサーバーに、直近の CPU / メモリ使用率（cpu / mem）を付ける。"""
+    for server in servers:
+        server["cpu"] = server["mem"] = None
+    running = [s for s in servers if s["state"] == "running"]
+    if not running:
+        return
+    queries = [metric_query(f"{metric}{i}", s["name"], metric, 60) for i, s in enumerate(running) for metric in METRICS]
+    now = datetime.now(UTC)
+    res = cloudwatch.get_metric_data(MetricDataQueries=queries, StartTime=now - timedelta(minutes=5), EndTime=now, ScanBy="TimestampDescending")
+    for result in res["MetricDataResults"]:
+        if result["Values"]:
+            metric, index = result["Id"][:3], int(result["Id"][3:])
+            running[index][metric] = round(result["Values"][0], 1)
+
+
+def get_metrics(name, minutes):
+    server = find_server(name)
+    period = METRIC_RANGES[minutes]
+    now = datetime.now(UTC)
+    kwargs = {
+        "MetricDataQueries": [metric_query(metric, server["name"], metric, period) for metric in METRICS],
+        "StartTime": now - timedelta(minutes=minutes),
+        "EndTime": now,
+        "ScanBy": "TimestampAscending",
+    }
+    series = {metric: [] for metric in METRICS}
+    while True:
+        res = cloudwatch.get_metric_data(**kwargs)
+        for result in res["MetricDataResults"]:
+            series[result["Id"]].extend([int(t.timestamp() * 1000), round(v, 1)] for t, v in zip(result["Timestamps"], result["Values"], strict=True))
+        if "NextToken" not in res:
+            break
+        kwargs["NextToken"] = res["NextToken"]
+    return {"start": int((now - timedelta(minutes=minutes)).timestamp() * 1000), "end": int(now.timestamp() * 1000), "period": period, **series}
 
 
 def find_server(name):
@@ -377,6 +434,14 @@ def api(method, path, event, email, role):
         except ValueError as e:
             raise HttpError(400, "limit が不正です") from e
         return json_response({"lines": get_logs(params.get("server", ""), limit)})
+    if route == ("GET", "/api/metrics"):
+        try:
+            minutes = int(params.get("minutes", "60"))
+        except ValueError as e:
+            raise HttpError(400, "minutes が不正です") from e
+        if minutes not in METRIC_RANGES:
+            raise HttpError(400, "minutes が不正です")
+        return json_response(get_metrics(params.get("server", ""), minutes))
     if route == ("GET", "/api/viewers"):
         require_admin(role)
         return json_response(list_viewers())
