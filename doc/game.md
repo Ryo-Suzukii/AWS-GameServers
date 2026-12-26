@@ -8,7 +8,7 @@
 ```txt
                          ┌──────────────── us-east-1 (game-dns) ────────────────┐
 [プレイヤー]              │ Route 53 ホストゾーン (games.hayaa.jp)                │
-   │ ① mc.games.hayaa.jp を名前解決   ─▶ クエリログ ─▶ CloudWatch Logs ─▶ Wake Lambda
+   │ ① terraria.games.hayaa.jp を名前解決 ─▶ クエリログ ─▶ CloudWatch Logs ─▶ Wake Lambda
    │                     └──────────────────────────────────────────────┬───────┘
    │                                                                     │ ② 停止中なら StartInstances
    │                     ┌──────────── ap-northeast-1 (game-<ゲーム名>) ─▼───────┐
@@ -100,17 +100,17 @@ cd /path/to/cfn/root/root-dns-delegation
 
 ### 4. ゲームサーバー（games）
 
-`cfn/game/game-minecraft/cfn_params/param_common.json` の `ZoneName` と `Hostname` を確認してデプロイする。
+`cfn/game/game-terraria/cfn_params/param_common.json` の `ZoneName` と `Hostname` を確認してデプロイする。
 ホストゾーンは名前で参照するので、ID の指定は不要。
 
 ```shell
-cd /path/to/cfn/game/game-minecraft
+cd /path/to/cfn/game/game-terraria
 ./deploy.sh prd
 ```
 
 > [!IMPORTANT]
 > 初回デプロイ時はインスタンスの起動が DNS 更新の仕組みより先に終わるため、A レコードは `127.0.0.1` のままになる。
-> この間にワールド生成が進み、無通信で 30 分後に自動停止する。その後は `mc.games.hayaa.jp` への接続で起動する。
+> この間にワールド生成が進み、無通信で 30 分後に自動停止する。その後は `terraria.games.hayaa.jp` への接続で起動する。
 > すぐに使いたい場合は、一度手動で停止してから接続する。
 
 ## 自動デプロイ（GitHub Actions）
@@ -149,7 +149,7 @@ root アカウントの `root-dns-delegation` と `infra-github` は対象外で
 
 ```shell
 cd /path/to/cfn/game
-cp -a game-minecraft game-<ゲーム名>   # template.yaml はシンボリックリンクのまま
+cp -a game-terraria game-<ゲーム名>   # template.yaml はシンボリックリンクのまま
 vi game-<ゲーム名>/cfn_params/param_common.json
 cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 ```
@@ -171,7 +171,7 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 | IdleEvaluationPeriods| 無通信が何回（× 5 分）続いたら停止するか（既定 6 = 30 分）                             |
 | BackupRetainCount    | スナップショットの保持世代（既定 7）                                                   |
 
-主なゲームの設定例（Minecraft 以外は未検証。イメージのドキュメントでポートや必要メモリを確認すること）
+主なゲームの設定例（Terraria 以外は今は動かしていない。Minecraft Java は以前の設定で、Git の履歴に残っている。イメージのドキュメントでポートや必要メモリを確認すること）
 
 | ゲーム            | GameImage                            | Port                | Arch   | GameDataPath | 目安          |
 | ----------------- | ------------------------------------ | ------------------- | ------ | ------------ | ------------- |
@@ -180,15 +180,6 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 | Minecraft Bedrock | `itzg/minecraft-bedrock-server`      | 19132/udp           | x86_64 | `/data`      | t3a.medium    |
 | Valheim           | `lloesche/valheim-server`            | 2456-2457/udp       | x86_64 | `/config`    | t3a.large     |
 | Palworld          | `thijsvanloef/palworld-server-docker`| 8211/udp            | x86_64 | `/palworld`  | 16GB 以上     |
-
-### Minecraft のバージョン
-
-`game-minecraft` は Java 版 **Paper 26.2**（Paper の最新安定版）に固定している（`GameEnv` の `TYPE=PAPER;VERSION=26.2`）。
-26.x は Java 25 が必要なので、イメージも `itzg/minecraft-server:java25` に固定している。
-
-- クライアントはランチャーで 26.2 を選ぶ（新しいバージョンが出ても、サーバーは勝手には上がらない）
-- バージョンを上げる場合は `VERSION` を変える（例: Paper 26.3 が安定版になったら `VERSION=26.3`）。
-  上げたワールドは下げられないので、事前にスナップショットがあることを確認する
 
 ### Terraria
 
@@ -210,16 +201,15 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
   - この SSM パラメーターは CloudFormation の管理外（SecureString は CloudFormation で作れないため）。スタックを消しても残る
   - 他のゲームでも同じ仕組みで使える（`/<EnvironmentName>/<AppName>/secret-env`）
 
-### OP とホワイトリスト
+### Minecraft を動かす場合（参考）
 
-`GameEnv` の `OPS`（OP 権限）と `WHITELIST`（入れるプレイヤー）に、Minecraft のプレイヤー名をカンマ区切りで書く。
+Minecraft のスタック（`game-minecraft`）は遊ばなくなったので削除した。もう一度動かす場合は、Git の履歴から
+`cfn/game/game-minecraft` を戻す（Paper 26.2、`itzg/minecraft-server:java25`、t4g.medium、25565/tcp）。
 
-```text
-OPS=Hayaaaa;ENABLE_WHITELIST=TRUE;ENFORCE_WHITELIST=TRUE;WHITELIST=Hayaaaa,friend1,friend2
-```
-
-- ホワイトリストに無いプレイヤーは、サーバーが起動していても入れない（起動そのものは防げない。停止は 30 分無通信で自動）
-- 変更は次回の起動時に反映される。すぐ反映したい場合は起動中にゲーム内で `/whitelist add <名前>` を使う
+- `GameEnv` の `OPS`（OP 権限）と `WHITELIST`（入れるプレイヤー）に、プレイヤー名をカンマ区切りで書ける
+  （例 `OPS=Hayaaaa;ENABLE_WHITELIST=TRUE;ENFORCE_WHITELIST=TRUE;WHITELIST=Hayaaaa,friend1`）
+- スタックの削除時に残したデータ用 EBS のスナップショットからワールドを戻す場合は、スナップショットからボリュームを作り、
+  中身を新しいデータ用ボリュームの `/data/game` にコピーする
 
 ## 運用
 
@@ -240,19 +230,18 @@ OPS=Hayaaaa;ENABLE_WHITELIST=TRUE;ENFORCE_WHITELIST=TRUE;WHITELIST=Hayaaaa,frien
   `IdlePacketsThreshold` を調整する
 - スタックの削除: **インスタンスを停止してから**削除する（A レコードの値が CloudFormation の管理値に戻っている必要があるため）
 
-## 料金の目安（東京、Minecraft / t4g.medium、1 日 4 時間 = 月 120 時間）
+## 料金の目安（東京、Terraria / t3a.medium のみ）
 
-| 項目                            | 月額      |
-| ------------------------------- | --------- |
-| EC2 t4g.medium オンデマンド     | 約 5.2 ドル |
-| パブリック IPv4（起動中のみ）   | 約 0.6 ドル |
-| EBS gp3 18GiB（ルート 8 + データ 10） | 約 1.7 ドル |
-| スナップショット（増分）        | 約 0.3 ドル |
-| Route 53 ホストゾーン           | 0.5 ドル  |
-| Lambda / CloudWatch / クエリログ | ほぼ 0   |
-| **合計**                        | **約 8 ドル** |
+| 項目                                   | 月額                  |
+| -------------------------------------- | --------------------- |
+| EBS gp3 18GiB（ルート 8 + データ 10）  | 約 1.7 ドル           |
+| Route 53 ホストゾーン                  | 0.5 ドル              |
+| スナップショット（増分）               | 約 0.1 ドル           |
+| EC2 t3a.medium + パブリック IPv4       | 起動 1 時間あたり約 0.054 ドル |
+| コンソール / Lambda / CloudWatch / S3  | ほぼ 0（無料枠内）    |
 
+- 固定費は月 約 2.4 ドル。プレイ 50 時間（起動 約 60 時間）で合計 約 5.6 ドル、100 時間で 約 8.9 ドル
+- 課金されるのは起動していた時間。全員が抜けてから自動停止まで 30 分かかる
 - NAT Gateway / ロードバランサー / Elastic IP は使っていない（使うと月 20〜45 ドル増える）
-- t4g は CPU クレジットが無制限モードで、ベースラインを長時間超えると追加課金がある
 - スポットインスタンスは採用していない。停止・起動できる永続スポットリクエストは、CloudFormation でインスタンスを
-  置換・削除したときにリクエストが残って再起動する問題がある。自動停止で稼働時間が短いため、節約できる額も月 3 ドル程度にとどまる
+  置換・削除したときにリクエストが残って再起動する問題がある。自動停止で稼働時間が短いため、節約できる額も小さい

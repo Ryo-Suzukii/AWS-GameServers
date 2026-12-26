@@ -10,7 +10,6 @@
 │   ├── game
 │   │   ├── game-console                           ... 起動状況とログを見るWebコンソール(us-east-1)
 │   │   ├── game-dns                               ... ゲーム用ホストゾーン/DNS問い合わせによる自動起動(us-east-1)
-│   │   ├── game-minecraft                         ... ゲームサーバー(Minecraft)
 │   │   ├── game-network                           ... ゲーム用VPC
 │   │   └── game-terraria                          ... ゲームサーバー(Terraria)
 │   ├── infra
