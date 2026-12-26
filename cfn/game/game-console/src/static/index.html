@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Console</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>Game Console</h1>
+  <div class="account">
+    <span id="me" class="muted"></span>
+    <a class="button small" href="/auth/logout">ログアウト</a>
+  </div>
+</header>
+
+<main class="layout">
+  <p id="error" class="error" hidden></p>
+
+  <section>
+    <div class="section-head">
+      <h2>サーバー</h2>
+      <span id="servers-updated" class="muted small-text"></span>
+    </div>
+    <div id="servers" class="servers"><p class="muted">読み込み中…</p></div>
+    <p class="muted small-text">停止中のサーバーは、ゲームから接続しようとするか「起動」ボタンで起動します。起動後 1〜2 分で接続できます。誰もいない状態が 30 分続くと自動で停止します。</p>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>ログ</h2>
+      <div class="controls">
+        <select id="log-server" aria-label="サーバー"></select>
+        <select id="log-limit" aria-label="行数">
+          <option value="100">100 行</option>
+          <option value="200" selected>200 行</option>
+          <option value="500">500 行</option>
+        </select>
+        <label><input type="checkbox" id="log-hide-progress" checked> 進捗（%）の行を隠す</label>
+        <label><input type="checkbox" id="log-auto" checked> 自動更新</label>
+        <button id="log-reload" class="button small" type="button">更新</button>
+      </div>
+    </div>
+    <pre id="log" class="log" tabindex="0">サーバーを選択してください</pre>
+  </section>
+
+  <section id="admin" hidden>
+    <div class="section-head">
+      <h2>閲覧者の管理</h2>
+    </div>
+    <form id="viewer-form" class="controls">
+      <input id="viewer-email" type="email" placeholder="追加する Google アカウントのメールアドレス" required autocomplete="off">
+      <button class="button primary small" type="submit">追加</button>
+    </form>
+    <table class="table">
+      <thead><tr><th>メールアドレス</th><th>権限</th><th>追加日</th><th></th></tr></thead>
+      <tbody id="viewers"></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

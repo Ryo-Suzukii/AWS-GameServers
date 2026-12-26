@@ -1,0 +1,267 @@
+AWSTemplateFormatVersion: 2010-09-09
+Transform:
+  - AWS::Serverless-2016-10-31
+  - AWS::LanguageExtensions
+
+Description: >-
+  ゲームサーバーの起動状況とログを見る Web コンソール（Lambda 関数 URL + CloudFront、Google ログイン）。
+  CloudFront 用の証明書が us-east-1 に必要なため、このスタックは us-east-1 にデプロイする。
+
+Parameters:
+  Region:
+    Type: String
+
+  EnvironmentPrefix:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  InfraName:
+    Type: String
+
+  CategoryName:
+    Type: String
+
+  AppName:
+    Type: String
+
+  ZoneName:
+    Type: String
+    Description: game-dns で作成したゾーン名（例 games.hayaa.jp）
+
+  Hostname:
+    Type: String
+    Default: console
+    Description: コンソールの URL は https://<Hostname>.<ZoneName> になる
+
+  AdminEmails:
+    Type: String
+    Description: 管理者の Google アカウント（カンマ区切り）。閲覧者の追加・削除とサーバーの停止ができる
+
+  TargetRegion:
+    Type: String
+    Default: ap-northeast-1
+    Description: ゲームサーバーの EC2 があるリージョン
+
+Rules:
+  MustBeUsEast1:
+    Assertions:
+      - Assert: !Equals
+          - !Ref AWS::Region
+          - us-east-1
+        AssertDescription: CloudFront certificates must be in us-east-1
+
+Mappings:
+  CloudFront:
+    # AWS 管理ポリシーと CloudFront のエイリアス用ホストゾーン（全アカウント共通の固定値）
+    Managed:
+      CachingDisabled: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+      AllViewerExceptHostHeader: b689b0a8-53d0-40ab-baf2-68738e2966ac
+      HostedZoneId: Z2FDTNDATAQYW2
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # 閲覧者（管理者は AdminEmails で固定。ここには管理者が追加した閲覧者だけが入る）
+  # ---------------------------------------------------------------------------
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: email
+          KeyType: HASH
+
+  # ---------------------------------------------------------------------------
+  # Web アプリ
+  # ---------------------------------------------------------------------------
+  ConsoleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Architectures:
+        - arm64
+      Runtime: python3.13
+      Handler: app.handler
+      CodeUri: src
+      MemorySize: 512
+      Timeout: 20
+      FunctionUrlConfig:
+        # CloudFront（OAC）からの署名付きリクエストだけを受け付ける
+        AuthType: AWS_IAM
+      Environment:
+        Variables:
+          SITE_DOMAIN: !Sub ${Hostname}.${ZoneName}
+          ADMIN_EMAILS: !Ref AdminEmails
+          USERS_TABLE: !Ref UsersTable
+          TARGET_REGION: !Ref TargetRegion
+          OAUTH_PARAMETER: !Sub /${EnvironmentName}/${AppName}/google-oauth
+          LOG_GROUP_PREFIX: /game/
+      Policies:
+        - Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+                - dynamodb:Scan
+              Resource: !GetAtt UsersTable.Arn
+            # Google OAuth のクライアント ID/シークレット（手動で作る SecureString）
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/${AppName}/google-oauth
+            - Effect: Allow
+              Action: ec2:DescribeInstances
+              Resource: "*"
+            - Effect: Allow
+              Action:
+                - ec2:StartInstances
+                - ec2:StopInstances
+              Resource: !Sub arn:${AWS::Partition}:ec2:${TargetRegion}:${AWS::AccountId}:instance/*
+              Condition:
+                StringLike:
+                  aws:ResourceTag/GameFqdn: !Sub "*.${ZoneName}"
+            - Effect: Allow
+              Action: logs:GetLogEvents
+              Resource: !Sub arn:${AWS::Partition}:logs:${TargetRegion}:${AWS::AccountId}:log-group:/game/${EnvironmentName}-*:log-stream:*
+
+  ConsoleFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ConsoleFunction}
+      RetentionInDays: 30
+
+  # 関数 URL は CloudFront のこのディストリビューションからだけ呼べる
+  ConsoleFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConsoleFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: cloudfront.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+  ConsoleFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConsoleFunction
+      Action: lambda:InvokeFunction
+      Principal: cloudfront.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+  # ---------------------------------------------------------------------------
+  # 独自ドメイン（CloudFront + ACM + Route 53）
+  # ---------------------------------------------------------------------------
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Sub ${Hostname}.${ZoneName}
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Sub ${Hostname}.${ZoneName}
+          HostedZoneId: !ImportValue
+            Fn::Sub: ${EnvironmentName}-game-dns-HostedZoneId
+
+  OriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub ${EnvironmentName}-${AppName}
+        OriginAccessControlOriginType: lambda
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub ${EnvironmentName}-${AppName}
+        Aliases:
+          - !Sub ${Hostname}.${ZoneName}
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_200
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: function
+            # 関数 URL（https://<id>.lambda-url.<region>.on.aws/）からホスト名を取り出す
+            DomainName: !Select
+              - 2
+              - !Split
+                - /
+                - !GetAtt ConsoleFunctionUrl.FunctionUrl
+            OriginAccessControlId: !Ref OriginAccessControl
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols:
+                - TLSv1.2
+        DefaultCacheBehavior:
+          TargetOriginId: function
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+            - PUT
+            - PATCH
+            - POST
+            - DELETE
+          CachePolicyId: !FindInMap
+            - CloudFront
+            - Managed
+            - CachingDisabled
+          OriginRequestPolicyId: !FindInMap
+            - CloudFront
+            - Managed
+            - AllViewerExceptHostHeader
+
+  RecordSetA:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !ImportValue
+        Fn::Sub: ${EnvironmentName}-game-dns-HostedZoneId
+      Name: !Sub ${Hostname}.${ZoneName}
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: !FindInMap
+          - CloudFront
+          - Managed
+          - HostedZoneId
+
+  RecordSetAAAA:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !ImportValue
+        Fn::Sub: ${EnvironmentName}-game-dns-HostedZoneId
+      Name: !Sub ${Hostname}.${ZoneName}
+      Type: AAAA
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: !FindInMap
+          - CloudFront
+          - Managed
+          - HostedZoneId
+
+Outputs:
+  Url:
+    Value: !Sub https://${Hostname}.${ZoneName}
+
+  GoogleRedirectUri:
+    Description: Register as an authorized redirect URI of the Google OAuth client
+    Value: !Sub https://${Hostname}.${ZoneName}/auth/callback
+
+  GoogleOAuthParameter:
+    Description: SecureString to create manually with the Google OAuth client id and secret
+    Value: !Sub /${EnvironmentName}/${AppName}/google-oauth

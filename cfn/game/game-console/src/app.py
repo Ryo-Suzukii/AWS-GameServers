@@ -1,0 +1,458 @@
+"""ゲームサーバーの起動状況とログを見る Web コンソール（Lambda 関数 URL 用）。
+
+認証は Google の OAuth 2.0 認可コードフロー。ログイン後は署名付き Cookie でセッションを持ち、
+リクエストのたびに権限（管理者 / 閲覧者）を確認するので、閲覧者の削除はすぐに反映される。
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import boto3
+from botocore.exceptions import ClientError
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+SITE_DOMAIN = os.environ["SITE_DOMAIN"]
+SITE_ORIGIN = f"https://{SITE_DOMAIN}"
+REDIRECT_URI = f"{SITE_ORIGIN}/auth/callback"
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ["ADMIN_EMAILS"].split(",") if e.strip()}
+TARGET_REGION = os.environ["TARGET_REGION"]
+LOG_GROUP_PREFIX = os.environ["LOG_GROUP_PREFIX"]
+LOG_STREAM = "game"
+
+SESSION_COOKIE = "__Host-session"
+STATE_COOKIE = "__Host-oauth-state"
+SESSION_SECONDS = 7 * 24 * 3600
+MAX_LOG_LINES = 500
+
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_FILES = {
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+}
+
+SECURITY_HEADERS = {
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "referrer-policy": "no-referrer",
+    "strict-transport-security": "max-age=31536000",
+    "x-content-type-options": "nosniff",
+}
+
+ssm = boto3.client("ssm")
+users_table = boto3.resource("dynamodb").Table(os.environ["USERS_TABLE"])
+ec2 = boto3.client("ec2", region_name=TARGET_REGION)
+logs = boto3.client("logs", region_name=TARGET_REGION)
+
+_oauth_config = None
+
+
+class HttpError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+# ---------------------------------------------------------------------------
+# レスポンス
+# ---------------------------------------------------------------------------
+def respond(status, body="", content_type="text/plain; charset=utf-8", headers=None, cookies=None):
+    res = {
+        "statusCode": status,
+        "headers": {**SECURITY_HEADERS, "content-type": content_type, **(headers or {})},
+        "body": body,
+    }
+    if cookies:
+        res["cookies"] = cookies
+    return res
+
+
+def json_response(data, status=200):
+    return respond(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
+
+
+def redirect(location, cookies=None):
+    return respond(302, "", headers={"location": location}, cookies=cookies)
+
+
+def static(name, content_type):
+    return respond(200, (STATIC_DIR / name).read_text(encoding="utf-8"), content_type)
+
+
+def page(name, **values):
+    html = (STATIC_DIR / name).read_text(encoding="utf-8")
+    for key, value in values.items():
+        html = html.replace("{{" + key + "}}", escape(value))
+    return respond(200, html, "text/html; charset=utf-8")
+
+
+def escape(text):
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+
+def cookie(name, value, max_age):
+    return f"{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+
+
+# ---------------------------------------------------------------------------
+# 認証
+# ---------------------------------------------------------------------------
+def oauth_config():
+    """手動で作る SecureString（{"client_id": "...", "client_secret": "..."}）を読む。未設定なら None。"""
+    global _oauth_config
+    if _oauth_config is None:
+        try:
+            value = ssm.get_parameter(Name=os.environ["OAUTH_PARAMETER"], WithDecryption=True)["Parameter"]["Value"]
+            config = json.loads(value)
+            _oauth_config = {"client_id": config["client_id"], "client_secret": config["client_secret"]}
+        except (ClientError, ValueError, KeyError):
+            logger.exception("google oauth parameter is not available")
+            return None
+    return _oauth_config
+
+
+def session_key(config):
+    return hashlib.sha256(("session:" + config["client_secret"]).encode()).digest()
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def b64url_decode(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def sign_session(config, email):
+    payload = b64url(json.dumps({"email": email, "exp": int(time.time()) + SESSION_SECONDS}).encode())
+    signature = hmac.new(session_key(config), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def read_session(config, value):
+    """署名と有効期限を確認してメールアドレスを返す。無効なら None。"""
+    try:
+        payload, signature = value.split(".")
+        expected = hmac.new(session_key(config), payload.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature.encode(), expected.encode()):
+            return None
+        data = json.loads(b64url_decode(payload))
+        if data["exp"] < time.time():
+            return None
+        return data["email"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def get_cookies(event):
+    cookies = {}
+    for item in event.get("cookies") or []:
+        name, _, value = item.partition("=")
+        cookies[name.strip()] = value.strip()
+    return cookies
+
+
+def get_role(email):
+    if email in ADMIN_EMAILS:
+        return "admin"
+    if "Item" in users_table.get_item(Key={"email": email}):
+        return "viewer"
+    return None
+
+
+def exchange_code(config, code):
+    """認可コードを Google のトークンエンドポイントで ID トークンに交換し、検証済みのメールアドレスを返す。"""
+    body = urllib.parse.urlencode(
+        {
+            "code": code,
+            "client_id": config["client_id"],
+            "client_secret": config["client_secret"],
+            "redirect_uri": REDIRECT_URI,
+            "grant_type": "authorization_code",
+        }
+    ).encode()
+    req = urllib.request.Request(GOOGLE_TOKEN_URL, data=body, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            token = json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        logger.warning("token exchange failed: %s %s", e.code, e.read()[:300])
+        raise HttpError(400, "Google でのログインに失敗しました。もう一度お試しください") from e
+
+    # ID トークンは Google から TLS で直接受け取っているので、署名検証は省略できる（OpenID Connect Core 3.1.3.7）
+    claims = json.loads(b64url_decode(token["id_token"].split(".")[1]))
+    if claims.get("iss") not in GOOGLE_ISSUERS or claims.get("aud") != config["client_id"]:
+        raise HttpError(403, "ID トークンの発行元が不正です")
+    if claims.get("exp", 0) < time.time() or claims.get("email_verified") not in (True, "true"):
+        raise HttpError(403, "メールアドレスを確認できませんでした")
+    return claims["email"].lower()
+
+
+def auth_login(config):
+    state = secrets.token_urlsafe(24)
+    query = urllib.parse.urlencode(
+        {
+            "client_id": config["client_id"],
+            "redirect_uri": REDIRECT_URI,
+            "response_type": "code",
+            "scope": "openid email",
+            "state": state,
+            "prompt": "select_account",
+        }
+    )
+    return redirect(f"{GOOGLE_AUTH_URL}?{query}", cookies=[cookie(STATE_COOKIE, state, 600)])
+
+
+def auth_callback(config, event):
+    params = event.get("queryStringParameters") or {}
+    state = get_cookies(event).get(STATE_COOKIE)
+    if not state or not hmac.compare_digest(state.encode(), params.get("state", "").encode()):
+        raise HttpError(400, "ログインをやり直してください（state が一致しません）")
+    if "code" not in params:
+        raise HttpError(400, "ログインがキャンセルされました")
+    email = exchange_code(config, params["code"])
+    logger.info("login: %s", email)
+    return redirect("/", cookies=[cookie(SESSION_COOKIE, sign_session(config, email), SESSION_SECONDS), cookie(STATE_COOKIE, "", 0)])
+
+
+# ---------------------------------------------------------------------------
+# ゲームサーバー
+# ---------------------------------------------------------------------------
+def list_servers():
+    servers = []
+    paginator = ec2.get_paginator("describe_instances")
+    filters = [
+        {"Name": "tag-key", "Values": ["GameFqdn"]},
+        {"Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]},
+    ]
+    for page_ in paginator.paginate(Filters=filters):
+        for reservation in page_["Reservations"]:
+            for instance in reservation["Instances"]:
+                tags = {t["Key"]: t["Value"] for t in instance.get("Tags", [])}
+                state = instance["State"]["Name"]
+                servers.append(
+                    {
+                        "name": tags.get("Name", instance["InstanceId"]),
+                        # スタック名（<env>-<project>-game-<ゲーム名>）からゲーム名を取り出して表示名にする
+                        "displayName": tags.get("Name", instance["InstanceId"]).rsplit("-game-", 1)[-1],
+                        "fqdn": tags["GameFqdn"],
+                        "instanceId": instance["InstanceId"],
+                        "instanceType": instance["InstanceType"],
+                        "state": state,
+                        "publicIp": instance.get("PublicIpAddress"),
+                        "launchTime": instance["LaunchTime"].isoformat() if state in ("pending", "running") else None,
+                    }
+                )
+    return sorted(servers, key=lambda s: s["fqdn"])
+
+
+def find_server(name):
+    for server in list_servers():
+        if server["name"] == name:
+            return server
+    raise HttpError(404, "サーバーが見つかりません")
+
+
+def get_logs(name, limit):
+    server = find_server(name)
+    try:
+        res = logs.get_log_events(
+            logGroupName=LOG_GROUP_PREFIX + server["name"],
+            logStreamName=LOG_STREAM,
+            limit=limit,
+            startFromHead=False,
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ResourceNotFoundException":
+            return []
+        raise
+    return [{"t": e["timestamp"], "m": ANSI_RE.sub("", e["message"]).rstrip()} for e in res["events"]]
+
+
+def start_server(name, email):
+    server = find_server(name)
+    if server["state"] != "stopped":
+        raise HttpError(409, "停止中のサーバーだけ起動できます")
+    ec2.start_instances(InstanceIds=[server["instanceId"]])
+    logger.info("start %s by %s", name, email)
+
+
+def stop_server(name, email):
+    server = find_server(name)
+    if server["state"] != "running":
+        raise HttpError(409, "起動中のサーバーだけ停止できます")
+    ec2.stop_instances(InstanceIds=[server["instanceId"]])
+    logger.info("stop %s by %s", name, email)
+
+
+# ---------------------------------------------------------------------------
+# 閲覧者の管理
+# ---------------------------------------------------------------------------
+def list_viewers():
+    items = []
+    kwargs = {}
+    while True:
+        res = users_table.scan(**kwargs)
+        items.extend(res["Items"])
+        if "LastEvaluatedKey" not in res:
+            break
+        kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+    viewers = [{"email": i["email"], "addedBy": i.get("added_by"), "addedAt": int(i.get("added_at", 0))} for i in items]
+    return {"admins": sorted(ADMIN_EMAILS), "viewers": sorted(viewers, key=lambda v: v["email"])}
+
+
+def add_viewer(target, email):
+    target = str(target or "").strip().lower()
+    if not EMAIL_RE.match(target) or len(target) > 254:
+        raise HttpError(400, "メールアドレスの形式が正しくありません")
+    if target in ADMIN_EMAILS:
+        raise HttpError(409, "すでに管理者です")
+    users_table.put_item(Item={"email": target, "added_by": email, "added_at": int(time.time())})
+    logger.info("add viewer %s by %s", target, email)
+
+
+def remove_viewer(target, email):
+    target = str(target or "").strip().lower()
+    users_table.delete_item(Key={"email": target})
+    logger.info("remove viewer %s by %s", target, email)
+
+
+# ---------------------------------------------------------------------------
+# ルーティング
+# ---------------------------------------------------------------------------
+def read_json(event):
+    headers = event.get("headers") or {}
+    # 別サイトからの書き込み（CSRF）を防ぐ: 自サイトからの JSON リクエストだけ受け付ける
+    if headers.get("origin") != SITE_ORIGIN or not headers.get("content-type", "").startswith("application/json"):
+        raise HttpError(403, "不正なリクエストです")
+    body = event.get("body") or "{}"
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode()
+    try:
+        data = json.loads(body)
+    except ValueError as e:
+        raise HttpError(400, "JSON が不正です") from e
+    if not isinstance(data, dict):
+        raise HttpError(400, "JSON が不正です")
+    return data
+
+
+def require_admin(role):
+    if role != "admin":
+        raise HttpError(403, "管理者だけが実行できます")
+
+
+def api(method, path, event, email, role):
+    params = event.get("queryStringParameters") or {}
+    route = (method, path)
+
+    if route == ("GET", "/api/me"):
+        return json_response({"email": email, "role": role})
+    if route == ("GET", "/api/servers"):
+        return json_response({"servers": list_servers()})
+    if route == ("GET", "/api/logs"):
+        try:
+            limit = max(1, min(int(params.get("limit", "200")), MAX_LOG_LINES))
+        except ValueError as e:
+            raise HttpError(400, "limit が不正です") from e
+        return json_response({"lines": get_logs(params.get("server", ""), limit)})
+    if route == ("GET", "/api/viewers"):
+        require_admin(role)
+        return json_response(list_viewers())
+
+    if method == "POST":
+        data = read_json(event)
+        if path == "/api/servers/start":
+            start_server(data.get("name"), email)
+            return json_response({"ok": True})
+        if path == "/api/servers/stop":
+            require_admin(role)
+            stop_server(data.get("name"), email)
+            return json_response({"ok": True})
+        if path == "/api/viewers/add":
+            require_admin(role)
+            add_viewer(data.get("email"), email)
+            return json_response(list_viewers())
+        if path == "/api/viewers/remove":
+            require_admin(role)
+            remove_viewer(data.get("email"), email)
+            return json_response(list_viewers())
+
+    raise HttpError(404, "Not Found")
+
+
+def route(event):
+    method = event["requestContext"]["http"]["method"]
+    path = event.get("rawPath") or "/"
+
+    if method == "GET" and path in STATIC_FILES:
+        return static(*STATIC_FILES[path])
+
+    config = oauth_config()
+    if config is None:
+        return page(
+            "message.html",
+            title="セットアップが必要です",
+            message="Google OAuth の設定（SSM パラメーター）がまだ登録されていません。doc/console.md を参照してください。",
+        )
+
+    if method == "GET" and path == "/auth/login":
+        return auth_login(config)
+    if method == "GET" and path == "/auth/callback":
+        return auth_callback(config, event)
+    if method == "GET" and path == "/auth/logout":
+        return redirect("/", cookies=[cookie(SESSION_COOKIE, "", 0)])
+
+    email = read_session(config, get_cookies(event).get(SESSION_COOKIE, ""))
+    role = get_role(email) if email else None
+
+    if path.startswith("/api/"):
+        if not email:
+            raise HttpError(401, "ログインが必要です")
+        if not role:
+            raise HttpError(403, "このアカウントには閲覧権限がありません")
+        return api(method, path, event, email, role)
+
+    if method == "GET" and path == "/":
+        if not email:
+            return page("login.html")
+        if not role:
+            return page("denied.html", email=email)
+        return page("index.html")
+
+    raise HttpError(404, "Not Found")
+
+
+def handler(event, context):
+    try:
+        return route(event)
+    except HttpError as e:
+        if (event.get("rawPath") or "").startswith("/api/"):
+            return json_response({"error": e.message}, e.status)
+        return {**page("message.html", title="エラー", message=e.message), "statusCode": e.status}
+    except Exception:
+        logger.exception("unhandled error")
+        if (event.get("rawPath") or "").startswith("/api/"):
+            return json_response({"error": "サーバーでエラーが発生しました"}, 500)
+        return {**page("message.html", title="エラー", message="サーバーでエラーが発生しました"), "statusCode": 500}

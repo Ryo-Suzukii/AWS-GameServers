@@ -57,10 +57,17 @@ function deploy() {
     local _TAGS
     _TAGS=$(convert_env_str "$GENVS" Tags)
 
+    # Lambda のコード（src）を持つスタックは、SAM が管理する S3 バケット経由でアップロードする
+    local _S3_ARGS=()
+    if [ -d src ]; then
+        _S3_ARGS=(--resolve-s3)
+    fi
+
     sam deploy \
         --stack-name "${EnvironmentName:?}"-"${AppName:?}" \
         --capabilities CAPABILITY_NAMED_IAM \
         --no-fail-on-empty-changeset \
+        "${_S3_ARGS[@]}" \
         --parameter-overrides "$_PARAMS" \
         --region "${DeployRegion:?}" \
         --profile "${Profile:?}" \

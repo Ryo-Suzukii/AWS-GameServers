@@ -1,0 +1,12 @@
+{
+  "Exports": {
+    "DeployRegion": "us-east-1"
+  },
+  "Parameters": {
+    "Region": "use1",
+    "ZoneName": "games.hayaa.jp",
+    "Hostname": "console",
+    "AdminEmails": "astronautryosuzuki@gmail.com",
+    "TargetRegion": "ap-northeast-1"
+  }
+}

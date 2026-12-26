@@ -222,6 +222,7 @@ OPS=Hayaaaa;ENABLE_WHITELIST=TRUE;ENFORCE_WHITELIST=TRUE;WHITELIST=Hayaaaa,frien
 
 ## 運用
 
+- 起動状況とログの確認: [Game Console](./console.md)（`https://console.games.hayaa.jp`）で見られる。起動・停止もできる
 - サーバーへのログイン: SSH は開けていない。Session Manager を使う
 
   ```shell
