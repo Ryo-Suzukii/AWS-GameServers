@@ -6,10 +6,11 @@
     "ImageId": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64",
     "DataVolumeSize": "10",
     "GameImage": "diyagi/terraria-server-docker:latest",
-    "GameEnv": "VERSION=latest;WORLD=hayaa;AUTOCREATE=2;DIFFICULTY=0;MAXPLAYERS=10;SECURE=1;LANGUAGE=ja-JP;TZ=Asia/Tokyo",
+    "GameEnv": "VERSION=latest;WORLD=hayaa;AUTOCREATE=2;DIFFICULTY=0;MAXPLAYERS=10;SECURE=1;LANGUAGE=en-US;TZ=Asia/Tokyo",
     "GameDataPath": "/home/terraria/worlds",
     "GameConsoleFifo": "/tmp/terraria.stdin",
     "GameStopCommand": "exit",
+    "GameStatsFiles": "*.wld",
     "GamePortFrom": "7777",
     "GamePortTo": "7777",
     "GameProtocol": "tcp"

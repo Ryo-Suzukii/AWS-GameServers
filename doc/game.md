@@ -164,6 +164,7 @@ cd game-<ゲーム名> && ./deploy.sh (dev|stg|prd)
 | GameEnv              | コンテナの環境変数（`;` 区切り、値に空白と `;` は使えない。`OPS=a,b` のようにカンマは使える） |
 | GameDataPath         | コンテナ内のデータディレクトリ                                                         |
 | GameConsoleFifo / GameStopCommand | 停止前にコンソール用パイプへ送るコマンド。SIGTERM でワールドを保存しないイメージ用（例 Terraria: `/tmp/terraria.stdin` と `exit`）。空ならそのまま停止 |
+| GameStatsFiles       | game-console の統計表示用に S3 へ定期コピーするファイルのパターン（例 Terraria: `*.wld`）。空ならコピーしない |
 | GamePortFrom / To    | 公開ポートの範囲                                                                       |
 | GameProtocol         | `tcp` / `udp` / `both`                                                                 |
 | IdlePacketsThreshold | 5 分間の受信パケット数がこれ未満なら無通信とみなす（既定 1500）                        |

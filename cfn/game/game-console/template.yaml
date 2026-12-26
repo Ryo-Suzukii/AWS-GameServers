@@ -101,6 +101,8 @@ Resources:
           TARGET_REGION: !Ref TargetRegion
           OAUTH_PARAMETER: !Sub /${EnvironmentName}/${AppName}/google-oauth
           LOG_GROUP_PREFIX: /game/
+          # ゲームサーバーが統計用のファイルを置くバケット（{name} はスタック名に置き換える）
+          STATS_BUCKET_TEMPLATE: !Sub "{name}-stats-${AWS::AccountId}"
       Policies:
         - Version: 2012-10-17
           Statement:
@@ -118,6 +120,10 @@ Resources:
             - Effect: Allow
               Action: ec2:DescribeInstances
               Resource: "*"
+            # CPU / メモリ使用率のグラフ用（GetMetricData はリソース単位の制限ができない）
+            - Effect: Allow
+              Action: cloudwatch:GetMetricData
+              Resource: "*"
             - Effect: Allow
               Action:
                 - ec2:StartInstances
@@ -127,8 +133,17 @@ Resources:
                 StringLike:
                   aws:ResourceTag/GameFqdn: !Sub "*.${ZoneName}"
             - Effect: Allow
-              Action: logs:GetLogEvents
-              Resource: !Sub arn:${AWS::Partition}:logs:${TargetRegion}:${AWS::AccountId}:log-group:/game/${EnvironmentName}-*:log-stream:*
+              Action:
+                - logs:GetLogEvents
+                - logs:FilterLogEvents
+              Resource: !Sub arn:${AWS::Partition}:logs:${TargetRegion}:${AWS::AccountId}:log-group:/game/${EnvironmentName}-*:*
+            # ゲーム内の統計用（ゲームサーバーがコピーしたワールドファイルなど）
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub arn:${AWS::Partition}:s3:::${EnvironmentName}-game-*-stats-${AWS::AccountId}
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub arn:${AWS::Partition}:s3:::${EnvironmentName}-game-*-stats-${AWS::AccountId}/files/*
 
   ConsoleFunctionLogGroup:
     Type: AWS::Logs::LogGroup

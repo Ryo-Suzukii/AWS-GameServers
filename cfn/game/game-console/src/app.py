@@ -16,9 +16,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import boto3
+import terraria
 from botocore.exceptions import ClientError
 
 logger = logging.getLogger()
@@ -31,11 +33,24 @@ ADMIN_EMAILS = {e.strip().lower() for e in os.environ["ADMIN_EMAILS"].split(",")
 TARGET_REGION = os.environ["TARGET_REGION"]
 LOG_GROUP_PREFIX = os.environ["LOG_GROUP_PREFIX"]
 LOG_STREAM = "game"
+STATS_BUCKET_TEMPLATE = os.environ["STATS_BUCKET_TEMPLATE"]
 
 SESSION_COOKIE = "__Host-session"
 STATE_COOKIE = "__Host-oauth-state"
 SESSION_SECONDS = 7 * 24 * 3600
 MAX_LOG_LINES = 500
+
+# 閲覧者のテーブルの status。承認待ちが多すぎるときは新しい申請を受け付けない（いたずら対策）
+STATUS_APPROVED = "approved"
+STATUS_PENDING = "pending"
+STATUS_REJECTED = "rejected"
+MAX_PENDING_REQUESTS = 50
+
+# ゲームサーバーが 1 分ごとに送っている CPU / メモリ使用率（game-server.yaml の game-metrics）
+METRIC_NAMESPACE = "GameServers"
+METRICS = {"cpu": "CPUUtilization", "mem": "MemoryUtilization"}
+# 表示範囲（分）ごとの集計間隔（秒）
+METRIC_RANGES = {60: 60, 180: 60, 720: 300, 1440: 300}
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -48,6 +63,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/request.js": ("request.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
 
@@ -63,6 +79,12 @@ ssm = boto3.client("ssm")
 users_table = boto3.resource("dynamodb").Table(os.environ["USERS_TABLE"])
 ec2 = boto3.client("ec2", region_name=TARGET_REGION)
 logs = boto3.client("logs", region_name=TARGET_REGION)
+cloudwatch = boto3.client("cloudwatch", region_name=TARGET_REGION)
+s3 = boto3.client("s3", region_name=TARGET_REGION)
+
+# ゲーム内の統計に対応しているゲーム（表示名 → 集計関数）。結果は少しの間キャッシュする
+STATS_CACHE_SECONDS = 30
+_stats_cache = {}
 
 _oauth_config = None
 
@@ -173,12 +195,18 @@ def get_cookies(event):
     return cookies
 
 
-def get_role(email):
+def get_access(email):
+    """権限（admin / viewer / None）と、閲覧の申請の状態（none / pending / rejected）を返す。"""
     if email in ADMIN_EMAILS:
-        return "admin"
-    if "Item" in users_table.get_item(Key={"email": email}):
-        return "viewer"
-    return None
+        return "admin", "none"
+    item = users_table.get_item(Key={"email": email}).get("Item")
+    if not item:
+        return None, "none"
+    # status が無いのは、申請の仕組みを入れる前に追加された閲覧者
+    status = item.get("status", STATUS_APPROVED)
+    if status == STATUS_APPROVED:
+        return "viewer", "none"
+    return None, status
 
 
 def exchange_code(config, code):
@@ -256,6 +284,7 @@ def list_servers():
                         "name": tags.get("Name", instance["InstanceId"]),
                         # スタック名（<env>-<project>-game-<ゲーム名>）からゲーム名を取り出して表示名にする
                         "displayName": tags.get("Name", instance["InstanceId"]).rsplit("-game-", 1)[-1],
+                        "hasStats": tags.get("Name", "").rsplit("-game-", 1)[-1] in STATS_PROVIDERS,
                         "fqdn": tags["GameFqdn"],
                         "instanceId": instance["InstanceId"],
                         "instanceType": instance["InstanceType"],
@@ -264,7 +293,56 @@ def list_servers():
                         "launchTime": instance["LaunchTime"].isoformat() if state in ("pending", "running") else None,
                     }
                 )
+    add_latest_metrics(servers)
     return sorted(servers, key=lambda s: s["fqdn"])
+
+
+def metric_query(query_id, server_name, metric, period):
+    return {
+        "Id": query_id,
+        "MetricStat": {
+            "Metric": {"Namespace": METRIC_NAMESPACE, "MetricName": METRICS[metric], "Dimensions": [{"Name": "Server", "Value": server_name}]},
+            "Period": period,
+            "Stat": "Average",
+        },
+    }
+
+
+def add_latest_metrics(servers):
+    """起動中のサーバーに、直近の CPU / メモリ使用率（cpu / mem）を付ける。"""
+    for server in servers:
+        server["cpu"] = server["mem"] = None
+    running = [s for s in servers if s["state"] == "running"]
+    if not running:
+        return
+    queries = [metric_query(f"{metric}{i}", s["name"], metric, 60) for i, s in enumerate(running) for metric in METRICS]
+    now = datetime.now(UTC)
+    res = cloudwatch.get_metric_data(MetricDataQueries=queries, StartTime=now - timedelta(minutes=5), EndTime=now, ScanBy="TimestampDescending")
+    for result in res["MetricDataResults"]:
+        if result["Values"]:
+            metric, index = result["Id"][:3], int(result["Id"][3:])
+            running[index][metric] = round(result["Values"][0], 1)
+
+
+def get_metrics(name, minutes):
+    server = find_server(name)
+    period = METRIC_RANGES[minutes]
+    now = datetime.now(UTC)
+    kwargs = {
+        "MetricDataQueries": [metric_query(metric, server["name"], metric, period) for metric in METRICS],
+        "StartTime": now - timedelta(minutes=minutes),
+        "EndTime": now,
+        "ScanBy": "TimestampAscending",
+    }
+    series = {metric: [] for metric in METRICS}
+    while True:
+        res = cloudwatch.get_metric_data(**kwargs)
+        for result in res["MetricDataResults"]:
+            series[result["Id"]].extend([int(t.timestamp() * 1000), round(v, 1)] for t, v in zip(result["Timestamps"], result["Values"], strict=True))
+        if "NextToken" not in res:
+            break
+        kwargs["NextToken"] = res["NextToken"]
+    return {"start": int((now - timedelta(minutes=minutes)).timestamp() * 1000), "end": int(now.timestamp() * 1000), "period": period, **series}
 
 
 def find_server(name):
@@ -290,6 +368,60 @@ def get_logs(name, limit):
     return [{"t": e["timestamp"], "m": ANSI_RE.sub("", e["message"]).rstrip()} for e in res["events"]]
 
 
+def terraria_stats(server):
+    """Terraria: 入退室のログからプレイ時間、S3 にコピーされたワールドファイルから図鑑の記録を出す。"""
+    events = []
+    kwargs = {"logGroupName": LOG_GROUP_PREFIX + server["name"], "logStreamNames": [LOG_STREAM], "filterPattern": terraria.LOG_FILTER}
+    try:
+        while True:
+            res = logs.filter_log_events(**kwargs)
+            events.extend({"t": e["timestamp"], "m": ANSI_RE.sub("", e["message"]).strip()} for e in res["events"])
+            if "nextToken" not in res:
+                break
+            kwargs["nextToken"] = res["nextToken"]
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ResourceNotFoundException":
+            raise
+    events.sort(key=lambda e: e["t"])
+    players = terraria.player_stats(events, int(time.time() * 1000), server["state"] == "running")
+
+    world = None
+    bucket = STATS_BUCKET_TEMPLATE.replace("{name}", server["name"])
+    try:
+        objects = s3.list_objects_v2(Bucket=bucket, Prefix="files/").get("Contents", [])
+        worlds = [o for o in objects if o["Key"].endswith(".wld")]
+        if worlds:
+            latest = max(worlds, key=lambda o: o["LastModified"])
+
+            def read_range(start, end):
+                return s3.get_object(Bucket=bucket, Key=latest["Key"], Range=f"bytes={start}-{end - 1}")["Body"].read()
+
+            world = terraria.world_summary(terraria.parse_world(read_range, latest["Size"]))
+            world["savedAt"] = int(latest["LastModified"].timestamp() * 1000)
+    except ClientError as e:
+        if e.response["Error"]["Code"] not in ("NoSuchBucket", "NoSuchKey", "AccessDenied"):
+            raise
+    except terraria.WorldFormatError:
+        # 保存の途中でコピーされた場合など。次のコピーで直るので、プレイ時間だけ返す
+        logger.exception("failed to parse world file")
+    return {"players": players, "world": world}
+
+
+STATS_PROVIDERS = {"terraria": terraria_stats}
+
+
+def get_stats(name):
+    server = find_server(name)
+    if not server["hasStats"]:
+        raise HttpError(404, "このゲームの統計には対応していません")
+    cached = _stats_cache.get(name)
+    if cached and cached[0] > time.time() and cached[1] == server["state"]:
+        return cached[2]
+    stats = STATS_PROVIDERS[server["displayName"]](server)
+    _stats_cache[name] = (time.time() + STATS_CACHE_SECONDS, server["state"], stats)
+    return stats
+
+
 def start_server(name, email):
     server = find_server(name)
     if server["state"] != "stopped":
@@ -309,7 +441,7 @@ def stop_server(name, email):
 # ---------------------------------------------------------------------------
 # 閲覧者の管理
 # ---------------------------------------------------------------------------
-def list_viewers():
+def scan_users():
     items = []
     kwargs = {}
     while True:
@@ -318,8 +450,52 @@ def list_viewers():
         if "LastEvaluatedKey" not in res:
             break
         kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
-    viewers = [{"email": i["email"], "addedBy": i.get("added_by"), "addedAt": int(i.get("added_at", 0))} for i in items]
-    return {"admins": sorted(ADMIN_EMAILS), "viewers": sorted(viewers, key=lambda v: v["email"])}
+    return items
+
+
+def list_viewers():
+    by_status = {STATUS_APPROVED: [], STATUS_PENDING: [], STATUS_REJECTED: []}
+    for item in scan_users():
+        entry = {
+            "email": item["email"],
+            "addedBy": item.get("added_by"),
+            "addedAt": int(item.get("added_at", 0)),
+            "requestedAt": int(item.get("requested_at", 0)),
+        }
+        by_status.get(item.get("status", STATUS_APPROVED), []).append(entry)
+    return {
+        "admins": sorted(ADMIN_EMAILS),
+        "viewers": sorted(by_status[STATUS_APPROVED], key=lambda v: v["email"]),
+        "requests": sorted(by_status[STATUS_PENDING], key=lambda v: v["requestedAt"]),
+        "rejected": sorted(by_status[STATUS_REJECTED], key=lambda v: v["email"]),
+    }
+
+
+def request_access(email):
+    """ログイン済みで権限の無い人が、閲覧を申請する。すでに記録がある（申請中・拒否済み・閲覧者）場合は何もしない。"""
+    if sum(1 for i in scan_users() if i.get("status") == STATUS_PENDING) >= MAX_PENDING_REQUESTS:
+        raise HttpError(429, "申請が混み合っています。管理者に直接連絡してください")
+    try:
+        users_table.put_item(
+            Item={"email": email, "status": STATUS_PENDING, "requested_at": int(time.time())},
+            ConditionExpression="attribute_not_exists(email)",
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return
+    logger.info("access requested by %s", email)
+
+
+def decide_request(target, approve, email):
+    """申請を許可または拒否する。拒否済みの人をあとから許可することもできる。"""
+    target = str(target or "").strip().lower()
+    item = users_table.get_item(Key={"email": target}).get("Item")
+    if not item or item.get("status") not in (STATUS_PENDING, STATUS_REJECTED):
+        raise HttpError(404, "申請が見つかりません")
+    item.update({"status": STATUS_APPROVED if approve else STATUS_REJECTED, "added_by": email, "added_at": int(time.time())})
+    users_table.put_item(Item=item)
+    logger.info("%s request of %s by %s", "approve" if approve else "reject", target, email)
 
 
 def add_viewer(target, email):
@@ -328,7 +504,7 @@ def add_viewer(target, email):
         raise HttpError(400, "メールアドレスの形式が正しくありません")
     if target in ADMIN_EMAILS:
         raise HttpError(409, "すでに管理者です")
-    users_table.put_item(Item={"email": target, "added_by": email, "added_at": int(time.time())})
+    users_table.put_item(Item={"email": target, "status": STATUS_APPROVED, "added_by": email, "added_at": int(time.time())})
     logger.info("add viewer %s by %s", target, email)
 
 
@@ -377,6 +553,16 @@ def api(method, path, event, email, role):
         except ValueError as e:
             raise HttpError(400, "limit が不正です") from e
         return json_response({"lines": get_logs(params.get("server", ""), limit)})
+    if route == ("GET", "/api/metrics"):
+        try:
+            minutes = int(params.get("minutes", "60"))
+        except ValueError as e:
+            raise HttpError(400, "minutes が不正です") from e
+        if minutes not in METRIC_RANGES:
+            raise HttpError(400, "minutes が不正です")
+        return json_response(get_metrics(params.get("server", ""), minutes))
+    if route == ("GET", "/api/stats"):
+        return json_response(get_stats(params.get("server", "")))
     if route == ("GET", "/api/viewers"):
         require_admin(role)
         return json_response(list_viewers())
@@ -393,6 +579,10 @@ def api(method, path, event, email, role):
         if path == "/api/viewers/add":
             require_admin(role)
             add_viewer(data.get("email"), email)
+            return json_response(list_viewers())
+        if path in ("/api/viewers/approve", "/api/viewers/reject"):
+            require_admin(role)
+            decide_request(data.get("email"), path.endswith("/approve"), email)
             return json_response(list_viewers())
         if path == "/api/viewers/remove":
             require_admin(role)
@@ -425,11 +615,17 @@ def route(event):
         return redirect("/", cookies=[cookie(SESSION_COOKIE, "", 0)])
 
     email = read_session(config, get_cookies(event).get(SESSION_COOKIE, ""))
-    role = get_role(email) if email else None
+    role, request_status = get_access(email) if email else (None, "none")
 
     if path.startswith("/api/"):
         if not email:
             raise HttpError(401, "ログインが必要です")
+        # 閲覧の申請だけは、権限の無いログイン済みユーザーが使える
+        if (method, path) == ("POST", "/api/access/request"):
+            read_json(event)
+            if not role and request_status == "none":
+                request_access(email)
+            return json_response({"ok": True})
         if not role:
             raise HttpError(403, "このアカウントには閲覧権限がありません")
         return api(method, path, event, email, role)
@@ -438,7 +634,7 @@ def route(event):
         if not email:
             return page("login.html")
         if not role:
-            return page("denied.html", email=email)
+            return page("denied.html", email=email, state=request_status)
         return page("index.html")
 
     raise HttpError(404, "Not Found")
