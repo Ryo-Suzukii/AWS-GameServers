@@ -243,6 +243,11 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/${AppName}/*
               - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub ${GameLogGroup.Arn}
+              - Effect: Allow
                 Action: ec2:DescribeVolumes
                 Resource: "*"
               - Effect: Allow
@@ -293,6 +298,7 @@ Resources:
             VOLUME_ID=${DataVolume}
             PARAM_PREFIX=/${EnvironmentName}/${AppName}
             CONTAINER_DATA_PATH=${GameDataPath}
+            LOG_GROUP=${GameLogGroup}
             EOF
 
             # データ用 EBS を自分にアタッチしてマウントする（インスタンス置換時は旧インスタンスから外れるまで待つ）
@@ -334,7 +340,17 @@ Resources:
             IMAGE=$(cat /etc/game/image)
             docker rm -f game > /dev/null 2>&1 || true
             docker pull "$IMAGE" || true
-            exec docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" "$IMAGE"
+            # コンテナのログは CloudWatch Logs にも送る（game-console から停止中でも見られる）。標準出力は journald にも残る
+            RC=0
+            docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" \
+              --log-driver awslogs --log-opt awslogs-region="$REGION" --log-opt awslogs-group="$LOG_GROUP" --log-opt awslogs-stream=game \
+              "$IMAGE" || RC=$?
+            # 125 = コンテナを開始できなかった（ログ送信の設定に問題がある場合など）。ゲームを止めないよう、ログ送信なしで起動し直す
+            if [ "$RC" -eq 125 ]; then
+              docker rm -f game > /dev/null 2>&1 || true
+              exec docker run --rm --name game --network host --env-file /etc/game/game.env -v /data/game:"$CONTAINER_DATA_PATH" "$IMAGE"
+            fi
+            exit "$RC"
             EOF
 
             # 停止時: 必要ならコンソールに終了コマンドを送り、サーバーが保存して終了するのを待ってから止める
@@ -562,6 +578,15 @@ Resources:
                 )
             else:
                 upsert(os.environ["PLACEHOLDER_IP"])
+
+  # ゲームのコンテナログ（game-console が /game/<スタック名> の規約で参照する）
+  GameLogGroup:
+    Type: AWS::Logs::LogGroup
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /game/${EnvironmentName}-${AppName}
+      RetentionInDays: 14
 
   DnsFunctionLogGroup:
     Type: AWS::Logs::LogGroup

@@ -8,6 +8,7 @@
 .
 ├── cfn
 │   ├── game
+│   │   ├── game-console                           ... 起動状況とログを見るWebコンソール(us-east-1)
 │   │   ├── game-dns                               ... ゲーム用ホストゾーン/DNS問い合わせによる自動起動(us-east-1)
 │   │   ├── game-minecraft                         ... ゲームサーバー(Minecraft)
 │   │   ├── game-network                           ... ゲーム用VPC
@@ -17,6 +18,7 @@
 │   └── root
 │       └── root-dns-delegation                    ... 親ドメインからゲーム用サブドメインへのNS委任(rootアカウント)
 ├── doc
+│   ├── console.md                                 ... Webコンソールの構成・セットアップ
 │   ├── deploy.md                                  ... デプロイの共通設定
 │   └── game.md                                    ... ゲームサーバーの構成・デプロイ手順
 ├── env_params
@@ -36,5 +38,7 @@
 ## [Deploy Procedure](./doc/deploy.md)
 
 ## [Game Server](./doc/game.md)
+
+## [Game Console](./doc/console.md)
 
 main ブランチへのマージ時に `.github/workflows/deploy.yml` がゲーム用スタックを自動デプロイする。設定手順は [Game Server](./doc/game.md#自動デプロイgithub-actions) を参照。

@@ -80,6 +80,7 @@ cd /path/to/cfn/<category>/<name>
 | -------- | ------------------- | ------- | ------ |
 | game     | game-network        | games   | ane1   |
 | game     | game-dns            | games   | use1   |
+| game     | game-console        | games   | use1   |
 | game     | game-minecraft      | games   | ane1   |
 | game     | game-terraria       | games   | ane1   |
 | infra    | infra-github        | games   | ane1   |
