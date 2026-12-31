@@ -132,6 +132,7 @@ HG.shell = (game) => {
   let shareText = ""
   let copyText = ""
   let shownAt = 0
+  let armed = false
   let variant = 0
   let renderToken = 0
   let toastTimer = 0
@@ -193,6 +194,7 @@ HG.shell = (game) => {
   const showResult = (animate) => {
     screen = "result"
     shownAt = performance.now()
+    armed = false
     doc.body.classList.remove("hg-playing")
     el.stage.hidden = true
     el.result.hidden = false
@@ -233,12 +235,21 @@ HG.shell = (game) => {
   }
 
   // ---- 操作 ----
-  // 結果の画面が出た直後（0.45 秒）のタップは、ページのどこであっても受けない。
-  // 遊びの最後のタップが、ちょうど下に出てきたボタンやリンクを押してしまうのを防ぐ
+  // 遊びの最後のタップが、ちょうど下に出てきた結果の画面のボタンやリンクを押してしまうのを防ぐ。
+  // 結果の画面が出てから押し始めたタップだけを受ける（出る前から押していた指を、あとでゆっくり離した場合も受けない）。
+  // そのうえで、出た直後の 0.45 秒は、続けて 2 回タップした場合に備えて受けない。キーボードでの操作（detail が 0）は時間だけを見る
+  doc.addEventListener(
+    "pointerdown",
+    () => {
+      if (screen === "result") armed = true
+    },
+    true,
+  )
   doc.addEventListener(
     "click",
     (e) => {
-      if (screen === "result" && performance.now() - shownAt < 450) {
+      if (screen !== "result") return
+      if (performance.now() - shownAt < 450 || (!armed && e.detail !== 0)) {
         e.preventDefault()
         e.stopPropagation()
       }

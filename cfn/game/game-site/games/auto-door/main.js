@@ -91,5 +91,6 @@
   if (shell.screen === "result") {
     memoId = Number(HG.store.get("memo", -1))
     showMemo()
+    Core.pause()
   }
 })()

@@ -490,7 +490,7 @@ const Core = (() => {
         q.restore()
       } else if (T.season) {
         // 季節の貼り紙（小さめの紙を、テープ 1 枚で）
-        const nw = Math.min(lw - 10, w * 0.215)
+        const nw = Math.min(lw - 6, w * 0.235)
         const nh = Math.max(20, lh * 0.07)
         q.save()
         q.translate(lw / 2, sy + sh + 5 + nh / 2)
@@ -501,7 +501,7 @@ const Core = (() => {
         q.fillStyle = "#d9523e"
         q.textAlign = "center"
         q.textBaseline = "middle"
-        HG.draw.fitText(q, T.season, 0, 1, nw - 8, nh * 0.6, { weight: 900, family: "round" })
+        HG.draw.fitText(q, T.season, 0, 1, nw - 8, nh * 0.6, { weight: 900, family: "round", min: 7 })
         q.fillStyle = "rgba(246,212,120,0.85)"
         q.translate(0, -nh / 2)
         q.rotate(-0.12)
@@ -1970,17 +1970,28 @@ const Core = (() => {
     strings()
     day = Sim.create({ seed: 1, attract: true })
     HG.input.guard(stage)
-    HG.input.pointer(c, {
-      down(p) {
+    // 画面のどこを押してもドアが開く。タブレットやパソコンで遊ぶ場面の左右にできる余白を押しても同じ。
+    // ボタンやリンクの上、説明の文章の上、結果の画面では受けない
+    const where = (e) => {
+      if (!e) return
+      const r = c.getBoundingClientRect()
+      ptr.x = e.clientX - r.left
+      ptr.y = e.clientY - r.top
+    }
+    HG.input.pointer(document.documentElement, {
+      accept(e) {
+        const el = e.target
+        if (stage.hidden || !(el instanceof Element) || el.closest("button, a, select, input")) return false
+        return el === document.documentElement || el === document.body || stage.contains(el)
+      },
+      down(p, e) {
         touched = true
-        ptr.x = p.x
-        ptr.y = p.y
+        where(e)
         ptr.on = true
         press(true)
       },
-      move(p) {
-        ptr.x = p.x
-        ptr.y = p.y
+      move(p, e) {
+        where(e)
       },
       up(p, e) {
         ptr.on = false
@@ -2017,6 +2028,10 @@ const Core = (() => {
     setLang() {
       strings()
       if (L) buildLayers()
+    },
+    // 見えていない間は止めておく（投稿画面から戻って結果が出し直されたときなど）。start() でまた動き出す
+    pause() {
+      if (loop) loop.stop()
     },
     debug() {
       if (!day) return {}

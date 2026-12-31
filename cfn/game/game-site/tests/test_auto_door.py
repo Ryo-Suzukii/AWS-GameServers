@@ -139,6 +139,18 @@ def main():
         # 初めての日は、来る人の種類と順番が決まっている（細部は種で変わるので、実際のゲームでは種も固定する。下で確かめる）
         first = page.evaluate("[1, 99].map((seed) => { const d = Sim.create({ seed, first: true }); return d.queue.map((e) => e.kind).join() })")
         ok(first[0] == first[1] and first[0].startswith("walker,passer,phone"), first)
+        # 題名の場面から押しっぱなしで始めた場合: そのまま 1 日押し続ければ「穴」、開店してすぐ離して何もしなければ「壁」
+        carry = page.evaluate(
+            """(() => { const day = (releaseAt) => { const a = Sim.create({ seed: 1, attract: true }); for (let i = 0; i < 360; i++) Sim.step(a, 1 / 120)
+              Sim.setHeld(a, true); for (let i = 0; i < 48; i++) Sim.step(a, 1 / 120)
+              const d = Sim.create({ seed: 1, first: true, from: a }); let n = 0
+              while (d.phase === "day") { if (releaseAt >= 0 && n === Math.round(releaseAt * 120)) Sim.setHeld(d, false); Sim.step(d, 1 / 120); n++ }
+              for (let i = 0; i < 480; i++) Sim.step(d, 1 / 120)
+              const r = Sim.result(d); return [r.verdict, r.presses, r.openRatio >= 0.9] }
+            return [day(-1), day(0.25), day(1.0)] })()"""
+        )
+        ok(carry[0][0] == "ana" and carry[0][2] is True, carry)
+        ok(carry[1][0] == "kabe" and carry[2][0] == "kabe", carry)
         cards = page.evaluate(CARDS % json.dumps(LANGS))
         ok(cards == [], cards)
         ok(
@@ -171,6 +183,38 @@ def main():
         page.wait_for_function("__debugState().held === false", timeout=3000)
         page.mouse.up()
         page.close()
+
+        # ---- 広い画面（タブレットやパソコン）: 遊ぶ場面の外側の余白を押しても開く。ボタンやリンクの上では始まらない ----
+        wide = browser.new_context(viewport={"width": 1100, "height": 800}, locale="ja-JP", timezone_id="Asia/Tokyo")
+        page = wide.new_page()
+        page.goto(url + "?season=none")
+        page.wait_for_function("typeof window.__debugState === 'function'")
+        col = page.evaluate("(() => { const r = document.getElementById('hg-stage').getBoundingClientRect(); return [r.left, r.right] })()")
+        ok(col[0] > 200 and col[1] < 900, col)
+        page.click("#hg-sound")
+        page.mouse.move(
+            *page.evaluate(
+                "(() => { const r = document.getElementById('hg-sound').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()"
+            )
+        )
+        page.mouse.down()
+        page.wait_for_timeout(600)
+        ok(page.evaluate("[__debugState().screen, __debugState().held]") == ["title", False], "holding a button does not open the door")
+        page.mouse.up()
+        page.click(".door-how")
+        page.wait_for_timeout(700)
+        ok(
+            page.evaluate("[__debugState().screen, window.scrollY > 100 || document.documentElement.scrollHeight <= innerHeight + 4]") == ["title", True],
+            "the how-to link scrolls and does not start the day",
+        )
+        page.evaluate("window.scrollTo(0, 0)")
+        page.mouse.move(60, 400)
+        page.mouse.down()
+        page.wait_for_function("__debugState().screen === 'play' && __debugState().W >= 0.5", timeout=8000)
+        page.mouse.up()
+        page.wait_for_function("__debugState().W === 0", timeout=4000)
+        ok(page.evaluate("__debugState().held") is False, "pressing the margin beside the stage works as a hold")
+        wide.close()
 
         # ---- 自動で遊ぶ指定（?bot=）: 記録にも回数にも残さない。画面にさわれば、そこからは自分で操作できる ----
         page = ctx.new_page()

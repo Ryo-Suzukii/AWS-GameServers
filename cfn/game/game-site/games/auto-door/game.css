@@ -52,6 +52,18 @@ html:lang(en) .hg-title-pitch {
   line-height: 1.35;
 }
 
+/* 題名の下の小さなリンク（下に続く「あそびかた」へ。題名の画面は指でスクロールできないため） */
+.door-how {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 6px 10px 6px 0;
+  color: var(--g-sub);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .hg-tool,
 .hg-lang {
   border-color: var(--g-ink);

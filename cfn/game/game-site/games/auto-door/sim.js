@@ -746,6 +746,9 @@ const Sim = (() => {
     if (d.phase === "day") {
       if (d.bot) setHeld(d, botWants(d))
       d.t += dt
+      // 開店前からの長押しは、開店して 1.5 秒たったら、その日の「押している」に数え始める
+      // （押しっぱなしのまま 1 日を過ごした人が「一度も開けなかった」ことにならないように）
+      if (d.carry && d.t > 1.5) d.carry = false
       if (d.held && !d.carry) d.holdTime += dt
       if (d.W >= 0.5) d.openTime += dt
       if (d.W >= 0.15 && d.W < 0.7) d.halfTime += dt
@@ -814,9 +817,10 @@ const Sim = (() => {
   }
 
   function verdict(r) {
+    // 「穴」は、開いていた時間だけで決まる。先に見る（押した時間の数え方に左右されないように）
+    if (r.openRatio >= 0.9) return "ana"
     if (r.holdTime < 0.3) return "kabe"
     if (r.presses >= 70) return "kaiten"
-    if (r.openRatio >= 0.9) return "ana"
     if (r.halfRatio >= 0.6) return "hanbiraki"
     if (r.pigeons >= 5) return "hato"
     if (r.temp <= 0) return "reitouko"

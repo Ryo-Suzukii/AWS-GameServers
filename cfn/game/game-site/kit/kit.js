@@ -135,8 +135,11 @@ const HG = (() => {
 
     const apply = () => {
       const vv = window.visualViewport
-      const w = Math.round(vv ? vv.width : window.innerWidth)
-      const h = Math.round(vv ? vv.height : window.innerHeight)
+      // 指で拡大している間は visualViewport が小さくなるので、拡大率を掛けて元の大きさに戻す
+      // （拡大したまま遊び始めても、遊ぶ場面が半分の大きさにならないように）
+      const zoom = vv && vv.scale > 0 ? vv.scale : 1
+      const w = Math.round(vv ? vv.width * zoom : window.innerWidth)
+      const h = Math.round(vv ? vv.height * zoom : window.innerHeight)
       if (w === width && h === height) return
       width = w
       height = h
@@ -151,6 +154,12 @@ const HG = (() => {
       // 打ち消したあとの倍率を測り直すので、いったん元に戻してから測る
       root.style.fontSize = ""
       textScale = measureTextScale()
+      // ブラウザの標準の文字サイズ（ふつうは 16px）を変えている場合は、rem で決めた文字だけが大きくなる。
+      // ゲームの画面は文字の大きさを前提に組んであるので、ゲームのページではこれも打ち消す
+      if (config.game) {
+        const base = parseFloat(getComputedStyle(root).fontSize) / 16
+        if (base > 1.04 || base < 0.96) textScale *= base
+      }
       if (textScale !== 1) root.style.fontSize = `${(100 / textScale).toFixed(2)}%`
     }
 
@@ -227,7 +236,8 @@ const HG = (() => {
     // 押している指（やマウス）をすべて覚えておく。down は 1 本目が触れたとき、up は最後の 1 本が離れたときに呼ぶ
     // （持ち替えで、次の指が先に触れてから前の指を離しても、押しっぱなしの扱いが続く）。
     // move は、いちばん新しく触れた指の位置。座標は el の左上からの CSS ピクセル
-    pointer(el, { down, move, up }) {
+    // accept(e) を渡すと、それが false を返した押し始めは無視する（ボタンやリンクの上を除く、など）
+    pointer(el, { down, move, up, accept }) {
       const active = new Set()
       let lead = null
       const point = (e) => {
@@ -236,6 +246,7 @@ const HG = (() => {
       }
       el.addEventListener("pointerdown", (e) => {
         if (active.has(e.pointerId) || (e.pointerType === "mouse" && e.button !== 0)) return
+        if (accept && !accept(e)) return
         const first = active.size === 0
         active.add(e.pointerId)
         lead = e.pointerId
@@ -457,7 +468,7 @@ const HG = (() => {
     const unlock = () => {
       if (!enabled) return
       ensure()
-      if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {})
+      if (ctx && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {})
     }
     // タッチでは指を離したとき（pointerup / touchend / click）に初めて「操作」と認められる
     for (const type of ["pointerdown", "pointerup", "touchend", "click", "keydown"]) doc.addEventListener(type, unlock, { capture: true, passive: true })

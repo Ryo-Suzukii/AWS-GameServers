@@ -172,6 +172,7 @@ const STR = {
 
     "book.title": "判定スタンプ帳",
     "how.h": "あそびかた",
+    "how.link": "あそびかた",
     "how.1": "画面を押している間だけ、ドアが開きます。離すと閉まります。",
     "how.2": "お客さんが来たら開けます。開けないと、ガラスにぶつかります。",
     "how.3": "通りすぎるだけの人に開けると、店が寒くなります。21時に閉店です。",
@@ -197,7 +198,7 @@ const STR = {
     "sign.sensor": "SENSOR (you)",
     "sign.auto": "AUTOMATIC",
     "sign.manual": "(manual)",
-    "sign.newyear": "Still manual this year",
+    "sign.newyear": "Still manual",
     "sign.menu": "MENU",
     "sign.prep": "NOT OPEN",
     "sign.kounin": "AUTO DOOR\n(automatic)",
@@ -355,6 +356,7 @@ const STR = {
 
     "book.title": "Verdict stamp book",
     "how.h": "How to play",
+    "how.link": "How to play",
     "how.1": "The door is open only while you hold the screen. Let go and it closes.",
     "how.2": "Open it when a customer arrives. If you don't, they walk into the glass.",
     "how.3": "Open it for people who are only passing and the shop gets cold. Closing time is 21:00.",
@@ -538,6 +540,7 @@ const STR = {
 
     "book.title": "判定集章本",
     "how.h": "玩法",
+    "how.link": "玩法",
     "how.1": "只有按住螢幕的時候，門才會開。放開就會關上。",
     "how.2": "客人來了就開門。不開的話，會撞上玻璃。",
     "how.3": "為只是路過的人開門，店裡會變冷。21點打烊。",
@@ -721,6 +724,7 @@ const STR = {
 
     "book.title": "판정 스탬프북",
     "how.h": "게임 방법",
+    "how.link": "놀이 방법",
     "how.1": "화면을 누르고 있는 동안에만 문이 열립니다. 떼면 닫힙니다.",
     "how.2": "손님이 오면 엽니다. 열지 않으면 유리에 부딪힙니다.",
     "how.3": "그냥 지나가는 사람에게 열면 가게가 추워집니다. 21시에 폐점합니다.",
