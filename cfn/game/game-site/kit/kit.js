@@ -475,6 +475,8 @@ const HG = (() => {
   // 振動（Android のみ。iPhone のブラウザには振動させる手段が無い）
   function buzz(pattern) {
     if (!sfx.enabled || env.reducedMotion || typeof navigator.vibrate !== "function") return
+    // まだ一度も画面にさわっていないあいだは、ブラウザが振動を止めてエラーを記録するので、呼ばない
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return
     try {
       navigator.vibrate(pattern)
     } catch {

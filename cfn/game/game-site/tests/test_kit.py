@@ -312,10 +312,13 @@ def main():
         page4 = ctx.new_page()
         errors4 = []
         page4.on("pageerror", lambda e: errors4.append(str(e)))
+        page4.on("console", lambda m: errors4.append(m.text) if m.type == "error" else None)
         page4.goto(f"{base}/games/demo?ref=aaaaaaaaaaaaaaaaaaaaaaa%F0%9F%98%80")
         page4.wait_for_function("window.demo && window.demo.frames > 2")
         site_serve.LOG.clear()
         ok(page4.evaluate("(() => { try { HG.track('start'); return 'ok' } catch (e) { return String(e) } })()") == "ok", "track never throws")
+        # まだ画面にさわっていないときの振動は、何もしない（ブラウザのエラーを出さない）
+        page4.evaluate("HG.buzz(20)")
         page4.wait_for_timeout(300)
         ok(errors4 == [] and any(x.split("ref=")[-1].split("&")[0] == "a" * 23 for x in site_serve.LOG if "start.gif" in x), [errors4, site_serve.LOG])
         page4.goto(f"{base}/games/demo?ref=%3Cb%3E+x%2F..%26y%3D1")
