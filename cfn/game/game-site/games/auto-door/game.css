@@ -35,13 +35,20 @@
   line-height: 1.5;
 }
 
+html:lang(en) .hg-title {
+  padding-top: calc(var(--hg-top) + 4px);
+}
+
 html:lang(en) .hg-title-name {
-  font-size: 1rem;
-  line-height: 1.2;
+  max-width: calc(100% - 160px);
+  font-size: 0.9375rem;
+  line-height: 1.15;
 }
 
 html:lang(en) .hg-title-pitch {
+  max-width: none;
   font-size: 0.6875rem;
+  line-height: 1.35;
 }
 
 .hg-tool,

@@ -64,12 +64,12 @@ const Art = (() => {
     if (S.print) {
       // ガラスの跡: うすい白の面と、細いふち（昼の明るい通りの前でも読めるように）
       if (fill) {
-        g.fillStyle = S.pa >= 0.5 ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.3)"
+        g.fillStyle = S.pa >= 0.5 ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.2)"
         g.fill()
       }
       if (lw !== 0) {
-        g.strokeStyle = "rgba(58,82,120,0.4)"
-        g.lineWidth = 1.3
+        g.strokeStyle = "rgba(58,82,120,0.5)"
+        g.lineWidth = 1.6
         g.stroke()
       }
       return
@@ -586,6 +586,7 @@ const Art = (() => {
     P.palms = 1
     P.shadow = 0
     P.seed = 7
+    P.boxes = 2
     if (kind === "spread") {
       P.spread = 1
       P.sx = 1.2
@@ -698,7 +699,7 @@ const Sim = (() => {
       holdTime: 0, openTime: 0, halfTime: 0, waited: 0,
       flags: {}, prints: [], extras: [], visitors: [], queue: o.attract ? [] : schedule(o.seed, !!o.first), qi: 0, nextId: 1,
       events: [], lastReal: -9, welcome: 0, pigeonStage: 0, slots: [0, 0, 0, 0], botRnd: HG.rng((o.seed ^ 0x5bd1e995) >>> 0),
-      begun: false, mgrGo: -1, queued: false, kounin: false,
+      begun: false, mgrGo: -1, queued: false, kounin: false, grpIn: -1,
     }
     if (from) {
       // 題名の場面から続けて始める: ドアと、外にいる店長たちを引き継ぐ
@@ -791,9 +792,9 @@ const Sim = (() => {
     return v
   }
 
-  function addPigeons(d, at) {
+  function addPigeons(d, at, grp) {
     for (let i = 0; i < 2; i++) {
-      const e = { kind: "pigeon", at: at + i * 0.5, dur: 3, a: i, b: i, x0: i ? 0.8 : -0.6, xc: i ? 0.12 : -0.05, dir: i ? -1 : 1, enters: false, lead: i === 0 }
+      const e = { grp, kind: "pigeon", at: at + i * 0.5, dur: 3, a: i, b: i, x0: i ? 0.8 : -0.6, xc: i ? 0.12 : -0.05, dir: i ? -1 : 1, enters: false, lead: i === 0 }
       e.appear = e.at - 3
       let j = d.qi
       while (j < d.queue.length && d.queue[j].appear <= e.appear) j++
@@ -903,10 +904,14 @@ const Sim = (() => {
     d.flags.pigeon = 1
     say(d, d.pigeons === 1 ? "cap.pigeon1" : "cap.pigeonN", d.pigeons)
     set(v, "through")
+    v.xt = clamp(v.x, -0.2, 0.2)
     emit(d, "enter", v, "through")
-    if (v.lead && d.pigeonStage < 2 && d.t + 8.5 < 43) {
-      d.pigeonStage++
-      addPigeons(d, d.t + 8)
+    if (v.lead) {
+      d.grpIn = v.e.grp || 0
+      if (d.pigeonStage < 2 && d.t + 8.5 < 43) {
+        d.pigeonStage++
+        addPigeons(d, d.t + 8, d.pigeonStage)
+      }
     }
   }
 
@@ -914,7 +919,8 @@ const Sim = (() => {
   const fakeOpen = (d) => d.phase === "day" && d.W >= 0.5 && d.t - d.lastReal >= 1.0
 
   // ハトは人のいないときにだけ入る（客のために開けたドアには、まぎれこまない）
-  const pigeonOpen = (d) => d.W >= 0.4 && d.t - d.lastReal >= 1.0
+  // 2 羽目は、先に入った 1 羽目についていく
+  const pigeonOpen = (d, v) => (v.lead ? d.W >= 0.4 && d.t - d.lastReal >= 1.0 : d.W >= 0.25 && d.grpIn === (v.e.grp || 0))
 
   function retarget(v, x1) {
     const k = smooth(v.p)
@@ -966,7 +972,7 @@ const Sim = (() => {
         emit(d, "kidpress", v)
       }
     } else if (k === "pigeon") {
-      if (pigeonOpen(d)) pigeonIn(d, v)
+      if (pigeonOpen(d, v)) pigeonIn(d, v)
       else set(v, "wait")
     } else if (k === "mirror") set(v, "mirror")
     else if (k === "queue") set(v, "dance")
@@ -1211,7 +1217,7 @@ const Sim = (() => {
             v.pecks++
             emit(d, "peck", v)
           }
-          if (pigeonOpen(d)) pigeonIn(d, v)
+          if (pigeonOpen(d, v)) pigeonIn(d, v)
           else if (v.st >= 3) {
             if (v.lead) say(d, "cap.pigeonLeft")
             leave(d, v)
@@ -1578,6 +1584,7 @@ const Core = (() => {
   let hintKeep = false
   let wantBegin = false
   let stampOn = false
+  let verdictId = "shudou"
   let lastTag = -1
   let kouninT = -1
   let gust = 0
@@ -1943,7 +1950,7 @@ const Core = (() => {
     const makeLeaf = (withNote, seed) => {
       const [cv, q] = mk(lw + 4, lh)
       q.translate(2, 0)
-      q.fillStyle = "rgba(225,244,255,0.16)"
+      q.fillStyle = "rgba(214,238,255,0.2)"
       q.fillRect(0, 0, lw, lh)
       q.fillStyle = "rgba(255,255,255,0.26)"
       q.beginPath()
@@ -1968,6 +1975,14 @@ const Core = (() => {
       q.strokeStyle = "rgba(255,255,255,0.7)"
       q.lineWidth = 1.2
       q.strokeRect(3, 0, lw - 6, lh)
+      // 合わせ目の側のふちは、開きぐあいが読めるように少し太くする
+      const mx = withNote ? lw - 1.6 : 1.6
+      q.strokeStyle = INK
+      q.lineWidth = 3.2
+      q.beginPath()
+      q.moveTo(mx, 0)
+      q.lineTo(mx, lh)
+      q.stroke()
       Art.rrect(q, 0, -4, lw, 12 * L.u + 4, 3, "#fbf1df", seed, 2.2)
       Art.rrect(q, 0, lh - 18 * L.u, lw, 16 * L.u, 4, "#f5e3c8", seed + 1, 2.2)
       // 「自動ドア」のシール
@@ -2092,7 +2107,7 @@ const Core = (() => {
   function caption(text) {
     g.font = F(15 * L.fs, 800)
     const full = g.measureText(text).width
-    const max = L.w * 0.86
+    const max = L.w * 0.74
     const lines = HG.draw.wrap(g, text, full > max ? Math.max(full * 0.56, L.w * 0.5) : max)
     let width = 0
     for (const line of lines) width = Math.max(width, g.measureText(line).width)
@@ -2178,13 +2193,19 @@ const Core = (() => {
         }
         if (ev.key === "jam") {
           v.jam = true
-          for (let i = 0; i < 3; i++) boxesIn.push({ t: -0.18 * i - 0.1, x0: L.cx, y0: L.gy - L.HF * (0.4 + i * 0.14), x1: L.w * (i === 2 ? 0.725 : 0.68 + 0.09 * i), y1: L.matY + L.matH * 0.62 - (i === 2 ? L.HF * 0.2 : 0), i })
+          for (let i = 0; i < 3; i++) boxesIn.push({ t: -0.18 * i - 0.1, x0: L.cx, y0: L.gy - L.HF * (0.4 + i * 0.14), x1: L.w * (i === 2 ? 0.75 : 0.705 + 0.09 * i), y1: L.matY + L.matH * 0.62 - (i === 2 ? L.HF * 0.2 : 0), i })
         }
         break
-      case "pinch":
+      case "pinch": {
         sfx("thud")
         buzz(15)
+        const off = day.W * L.travel
+        const py = L.gy - L.HF * v.size * 0.5
+        for (const sgn of [-1, 1]) {
+          for (let i = 0; i < 3; i++) addPart("star", L.cx + sgn * (off + 6), py + (i - 1) * L.HF * 0.12, sgn * 70, (i - 1) * 40, 0.3, 6 * L.u)
+        }
         break
+      }
       case "wind":
         gust = 1
         mgr.say = T.samu
@@ -2369,6 +2390,7 @@ const Core = (() => {
       }
       if (!stampOn && closeT >= 2.0) {
         stampOn = true
+        verdictId = Sim.result(d).verdict
         sfx("stamp")
         buzz(25)
       }
@@ -2476,6 +2498,7 @@ const Core = (() => {
         break
       case "bonk": {
         const spring = Math.exp(-st * 13) * Math.cos(st * 38)
+        P.boxes = 2
         P.spread = v.spread ? 1 : 0
         P.sx = (v.spread ? 1.2 : 1.28) + 0.16 * spring
         P.sy = (v.spread ? 0.9 : 0.82) - 0.11 * spring
@@ -2487,6 +2510,7 @@ const Core = (() => {
         const q = clamp(st / 0.42, 0, 1)
         const slip = (smooth(clamp(q * 2.2, 0, 1)) + smooth(clamp(q * 2.2 - 1.2, 0, 1))) / 2
         P.spread = v.spread ? 1 : 0
+        P.boxes = 2
         if (st < 0.42) {
           P.sx = 1.28 + 0.06 * slip
           P.sy = 0.82 - 0.15 * slip
@@ -3063,7 +3087,7 @@ const Core = (() => {
     if (kouninT < 0) return
     const p = backOut(clamp(kouninT / 0.8, 0, 1))
     const sc = SC(0.9)
-    const x = L.cx + lerp(2.2, 0.55, p) * L.FW * sc
+    const x = L.cx + lerp(2.2, 0.36, p) * L.FW * sc
     const y = L.hz + L.G * sc
     const bh = L.HF * 0.95
     const bw = L.HF * 0.42
@@ -3323,7 +3347,7 @@ const Core = (() => {
         const q = clamp((closeT - 2.0) / 0.16, 0, 1)
         const sk = q < 1 ? lerp(2.4, 1, q * q) : 1 + 0.06 * Math.exp(-(closeT - 2.16) * 14) * Math.cos((closeT - 2.16) * 40)
         g.globalAlpha = Math.min(1, q * 2)
-        Art.stamp(g, cx + w * 0.23, cy + 2, Math.min(w * 0.19, (h - L.gb) * 0.3), T.judge, api.t(`stamp.${Sim.verdict(Sim.result(d))}`), -0.14, sk, true)
+        Art.stamp(g, cx + w * 0.23, cy + 2, Math.min(w * 0.19, (h - L.gb) * 0.3), T.judge, api.t(`stamp.${verdictId}`), -0.14, sk, true)
         g.globalAlpha = 1
       }
       if (run > 1 && closeT < 2.2) {
@@ -3337,6 +3361,7 @@ const Core = (() => {
 
   function start(o) {
     run = o.run
+    resize()
     const prev = day
     const cont = !!(prev && prev.phase === "attract")
     const first = !(HG.store.get("days", 0) > 0) && params.get("first") !== "0"
@@ -3438,7 +3463,7 @@ const Core = (() => {
       return {
         t: Math.round(d.t * 1000) / 1000, clock: clockText(d), W: Math.round(d.W * 1000) / 1000, held: d.held, temp: Math.round(d.temp * 10) / 10,
         bonks: d.bonks, entered: d.entered, pinches: d.pinches, presses: d.presses, phase: d.phase, next: Sim.next(d),
-        awkward: d.awkward, pigeons: d.pigeons, gaveUp: d.gaveUp, visitors: d.visitors.map((v) => `${v.kind}:${v.state}`).join(","),
+        awkward: d.awkward, pigeons: d.pigeons, gaveUp: d.gaveUp, visitors: d.visitors.map((v) => `${v.kind}:${v.state}`).join(","), pets: pets.map((p) => [Math.round(p.x), Math.round(p.y)]),
       }
     },
   }

@@ -208,14 +208,14 @@ const Card = (() => {
     }
     Art.style(1.8, 4.5, "#3b2a22")
     for (const lx of [cx - leaf, cx]) {
-      Art.rrectPath(g, lx + 5, gt + 6, leaf - 10, gh - 10, 10, 320 + lx)
-      g.strokeStyle = "#3b2a22"
-      g.lineWidth = 17
-      g.stroke()
-      g.strokeStyle = "#cdbfae"
-      g.lineWidth = 8.5
-      g.stroke()
-      Art.rrect(g, lx + 5, gb - 40, leaf - 10, 32, 8, "#c4b09a", 322 + lx, 4)
+      g.strokeStyle = "rgba(59,42,34,0.7)"
+      g.lineWidth = 3.5
+      g.strokeRect(lx + 2, gt, leaf - 4, gh)
+      g.strokeStyle = "rgba(255,255,255,0.35)"
+      g.lineWidth = 2
+      g.strokeRect(lx + 6, gt, leaf - 12, gh)
+      Art.rrect(g, lx, gt - 6, leaf, 26, 5, "#cdbfae", 321 + lx, 4)
+      Art.rrect(g, lx, gb - 38, leaf, 32, 8, "#c4b09a", 322 + lx, 4)
     }
     // 「自動ドア」のシールと、手書きの「（手動）」
     const sy = gt + gh * 0.2
@@ -315,6 +315,7 @@ const Card = (() => {
       for (const e of [16, 9]) g.drawImage(cv, px - e, py - e, cw + e * 2, ch + e * 2)
       g.globalAlpha = 0.95
       g.drawImage(cv, px, py)
+      g.drawImage(cv, px, py)
       g.globalAlpha = 1
     }
     for (const p of prints) {
@@ -376,7 +377,7 @@ const Card = (() => {
     g.fillStyle = INK
     g.font = font(48, 800)
     g.fillText(s(lang, "card.nin"), 56 + lw + 22 + nw + 14, 1066)
-    Art.stamp(g, 872, 1022, 138, s(lang, "card.judge"), stampLabel(r, lang), 0.14, 1, false)
+    Art.stamp(g, 876, 1028, 134, s(lang, "card.judge"), stampLabel(r, lang), 0.14, 1, false)
 
     // 数字の 1 行
     const facts = [s(lang, "card.came", { n: r.entered })]
