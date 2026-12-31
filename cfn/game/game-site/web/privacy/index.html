@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+{{> head}}
+<title>プライバシーポリシー | {{site.name}}</title>
+<meta name="description" content="{{site.name}} が取得する情報と、その使いみちについて。">
+<link rel="canonical" href="{{site.url}}/privacy">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+{{> header}}
+<main class="wrap prose">
+  <h1>プライバシーポリシー</h1>
+  <p>{{site.name}}（{{site.url}}/。以下「このサイト」）が取得する情報と、その使いみちを説明します。</p>
+
+  <h2>1. 登録や入力について</h2>
+  <p>このサイトには、会員登録やログインはありません。名前、メールアドレスなどの個人情報の入力を求めることもありません。</p>
+
+  <h2>2. アクセスの記録</h2>
+  <p>このサイトの配信には Amazon Web Services の Amazon CloudFront を利用しています。ページや画像を配信するときに、IP アドレス、日時、開いた URL、参照元、ブラウザや端末の種類が、配信の仕組みによって記録されます。これらは、安定した配信、障害の調査、不正なアクセスへの対策、どのゲームがどれくらい遊ばれたかの集計のために使い、個人を特定するためには使いません。</p>
+  <p>ゲームを始めたとき、終えたとき、結果を共有したときに、その回数を数えるための小さな画像をこのサイト自身から読み込みます。この通信に Cookie は使わず、遊んだ内容や結果は含みません。</p>
+
+  <h2>3. 端末の中に保存する情報</h2>
+  <p>音のオン・オフ、言葉の設定、これまでの記録などを、お使いのブラウザの保存領域（localStorage）に保存します。これらはお使いの端末の中にだけあり、このサイトのサーバーには送りません。ブラウザの設定からいつでも消せます。</p>
+  <p>ゲームの中で描いた絵、書いた文字、遊んだ結果の画像は、お使いの端末の中で作ります。ご自身で投稿や共有をしないかぎり、外に送られることはありません。</p>
+
+  <h2>4. 広告</h2>
+  {{#unless site.ads.enabled}}
+  <p>現在、このサイトに広告は掲載していません。掲載を始めるときは、利用する広告サービスと、そこに送られる情報をこのページに記載します。</p>
+  {{/unless}}
+  {{#if site.ads.adsense_client}}
+  <p>このサイトは、第三者配信の広告サービス「Google AdSense」を利用しています。</p>
+  <ul>
+    <li>Google などの第三者配信事業者は、Cookie を使用して、ユーザーがこのサイトやほかのウェブサイトに過去にアクセスした際の情報に基づいて広告を配信します。</li>
+    <li>Google が広告 Cookie を使用することにより、Google や Google のパートナーは、ユーザーがこのサイトやほかのサイトにアクセスした際の情報に基づいて、適切な広告をユーザーに表示できます。</li>
+    <li>ユーザーは、Google の<a href="https://adssettings.google.com/" rel="noopener">広告設定</a>でパーソナライズ広告を無効にできます。また、<a href="https://www.aboutads.info/choices/" rel="noopener">www.aboutads.info</a> にアクセスすると、パーソナライズ広告に使われる第三者配信事業者の Cookie を無効にできます。</li>
+  </ul>
+  <p>広告の配信にともなって、次の情報がお使いのブラウザから外部に送信されます。</p>
+  <div class="table-scroll">
+  <table>
+    <tr><th>送信先</th><td>Google LLC（Google AdSense）</td></tr>
+    <tr><th>送信される情報</th><td>Cookie などの識別子、IP アドレス、開いたページの URL、参照元、ブラウザや端末の種類、広告の表示やクリックの記録</td></tr>
+    <tr><th>利用目的</th><td>広告の配信、ユーザーの関心に合わせた広告の表示、広告の効果の測定、不正の防止</td></tr>
+    <tr><th>くわしい説明</th><td><a href="https://policies.google.com/technologies/partner-sites?hl=ja" rel="noopener">Google のサービスを使用するサイトやアプリから収集した情報の Google による使用</a></td></tr>
+    <tr><th>無効にする方法</th><td><a href="https://adssettings.google.com/" rel="noopener">Google の広告設定</a></td></tr>
+  </table>
+  </div>
+  {{/if}}
+  {{#if site.ads.custom_name}}
+  <p>このサイトは、第三者配信の広告サービス「{{site.ads.custom_name}}」を利用しています。広告の配信にともなって、Cookie などの識別子、IP アドレス、開いたページの URL、ブラウザや端末の種類が、お使いのブラウザから同サービスの事業者に送信され、広告の配信、効果の測定、不正の防止に利用されます。{{#if site.ads.custom_policy_url}}くわしい説明と無効にする方法は、<a href="{{site.ads.custom_policy_url}}" rel="noopener">{{site.ads.custom_name}} の説明ページ</a>をご覧ください。{{/if}}</p>
+  {{/if}}
+
+  <h2>5. 子どもの利用について</h2>
+  <p>このサイトは、特定の年齢の方だけに向けたものではなく、どなたでも遊べる内容にしています。13 歳未満の方は、保護者の方といっしょにご利用ください。</p>
+
+  <h2>6. この方針の変更</h2>
+  <p>内容を変えるときは、このページを書き換えてお知らせします。</p>
+  {{#if site.contact_url}}
+  <h2>7. お問い合わせ</h2>
+  <p>この方針についてのお問い合わせは、<a href="{{site.contact_url}}" rel="noopener">{{site.contact_label}}</a> までお寄せください。</p>
+  {{/if}}
+  <p class="note">最終更新: {{site.policy_updated}}</p>
+</main>
+{{> footer}}
+</body>
+</html>

@@ -1,0 +1,214 @@
+AWSTemplateFormatVersion: 2010-09-09
+Transform:
+  - AWS::Serverless-2016-10-31
+  - AWS::LanguageExtensions
+
+Description: >-
+  親ドメイン（例 hayaa.jp）へのアクセスを、ゲームのサイト（例 games.hayaa.jp）へ転送する。
+  広告の審査と ads.txt の確認は親ドメインに対して行われるため、親ドメインで何も公開していない場合に使う（任意）。
+  root アカウントの us-east-1 にデプロイする（GitHub Actions の対象外）。
+
+Parameters:
+  Region:
+    Type: String
+
+  EnvironmentPrefix:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  InfraName:
+    Type: String
+
+  CategoryName:
+    Type: String
+
+  AppName:
+    Type: String
+
+  ParentZoneName:
+    Type: String
+    Description: root アカウントの Route 53 にある親ドメイン（例 hayaa.jp）
+
+  ParentHostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Description: 親ドメインのホストゾーン ID（証明書の検証に使う）
+
+  TargetHost:
+    Type: String
+    Description: 転送先のホスト名（例 games.hayaa.jp）。親ドメインの下のホストであること
+
+  IncludeWww:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: www.<親ドメイン> も転送するか（www をほかで使っていなければ true にできる）
+
+Rules:
+  MustBeUsEast1:
+    Assertions:
+      - Assert: !Equals
+          - !Ref AWS::Region
+          - us-east-1
+        AssertDescription: CloudFront certificates must be in us-east-1
+
+Conditions:
+  WithWww: !Equals
+    - !Ref IncludeWww
+    - "true"
+
+Mappings:
+  CloudFront:
+    # AWS 管理ポリシーと CloudFront のエイリアス用ホストゾーン（全アカウント共通の固定値）
+    Managed:
+      CachingDisabled: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+      HostedZoneId: Z2FDTNDATAQYW2
+
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref ParentZoneName
+      SubjectAlternativeNames: !If
+        - WithWww
+        - - !Sub www.${ParentZoneName}
+        - !Ref AWS::NoValue
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref ParentZoneName
+          HostedZoneId: !Ref ParentHostedZoneId
+        - !If
+          - WithWww
+          - DomainName: !Sub www.${ParentZoneName}
+            HostedZoneId: !Ref ParentHostedZoneId
+          - !Ref AWS::NoValue
+
+  # すべてのパスを、同じパスのまま転送先へ 301 で送る（/ads.txt → https://<TargetHost>/ads.txt）
+  RedirectFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub ${EnvironmentName}-${AppName}
+      AutoPublish: true
+      FunctionConfig:
+        Comment: !Sub Redirect everything to ${TargetHost}
+        Runtime: cloudfront-js-2.0
+      FunctionCode: !Sub |
+        function handler(event) {
+            var request = event.request;
+            var query = [];
+            for (var name in request.querystring) {
+                var item = request.querystring[name];
+                var values = item.multiValue ? item.multiValue : [item];
+                for (var i = 0; i < values.length; i++) {
+                    query.push(values[i].value === '' ? name : name + '=' + values[i].value);
+                }
+            }
+            return {
+                statusCode: 301,
+                statusDescription: 'Moved Permanently',
+                headers: {
+                    'location': { value: 'https://${TargetHost}' + request.uri + (query.length ? '?' + query.join('&') : '') },
+                    'cache-control': { value: 'public, max-age=3600' }
+                }
+            };
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub ${EnvironmentName}-${AppName}
+        Aliases: !If
+          - WithWww
+          - - !Ref ParentZoneName
+            - !Sub www.${ParentZoneName}
+          - - !Ref ParentZoneName
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        # オリジンは必須なので転送先を指定しているが、下の関数が必ず先に応答するので、実際に呼ばれることは無い
+        Origins:
+          - Id: target
+            DomainName: !Ref TargetHost
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+        DefaultCacheBehavior:
+          TargetOriginId: target
+          # http でも https でも 1 回の転送で済むよう、ここでは https への転送をしない（関数が https の転送先へ送る）
+          ViewerProtocolPolicy: allow-all
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachePolicyId: !FindInMap
+            - CloudFront
+            - Managed
+            - CachingDisabled
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt RedirectFunction.FunctionMetadata.FunctionARN
+
+  RecordSetA:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref ParentHostedZoneId
+      Name: !Ref ParentZoneName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: !FindInMap
+          - CloudFront
+          - Managed
+          - HostedZoneId
+
+  RecordSetAAAA:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref ParentHostedZoneId
+      Name: !Ref ParentZoneName
+      Type: AAAA
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: !FindInMap
+          - CloudFront
+          - Managed
+          - HostedZoneId
+
+  WwwRecordSetA:
+    Type: AWS::Route53::RecordSet
+    Condition: WithWww
+    Properties:
+      HostedZoneId: !Ref ParentHostedZoneId
+      Name: !Sub www.${ParentZoneName}
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: !FindInMap
+          - CloudFront
+          - Managed
+          - HostedZoneId
+
+  WwwRecordSetAAAA:
+    Type: AWS::Route53::RecordSet
+    Condition: WithWww
+    Properties:
+      HostedZoneId: !Ref ParentHostedZoneId
+      Name: !Sub www.${ParentZoneName}
+      Type: AAAA
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: !FindInMap
+          - CloudFront
+          - Managed
+          - HostedZoneId
+
+Outputs:
+  Url:
+    Value: !Sub https://${ParentZoneName}

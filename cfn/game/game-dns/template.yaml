@@ -121,6 +121,8 @@ Resources:
         Variables:
           TARGET_REGION: !Ref TargetRegion
           TAG_KEY: GameFqdn
+          # ゲームサーバーではないホスト名（Web サイト）。問い合わせが多いので、EC2 を調べずに無視する
+          IGNORED_HOSTS: !Sub ${ZoneName},console.${ZoneName}
       Policies:
         - Version: 2012-10-17
           Statement:
@@ -154,6 +156,7 @@ Resources:
 
         ec2 = boto3.client("ec2", region_name=os.environ["TARGET_REGION"])
         TAG_KEY = os.environ["TAG_KEY"]
+        IGNORED_HOSTS = {h for h in os.environ.get("IGNORED_HOSTS", "").split(",") if h}
 
 
         def normalize(name):
@@ -173,6 +176,7 @@ Resources:
                 fields = log_event["message"].split(" ")
                 if len(fields) > 3:
                     names.add(normalize(fields[3]))
+            names -= IGNORED_HOSTS
             if not names:
                 return
 
