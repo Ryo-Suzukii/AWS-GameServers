@@ -69,8 +69,23 @@ HG.shell = (game) => {
       "hg.wait": "正在製作圖片",
       "hg.sound": "聲音",
     },
+    ko: {
+      "hg.start": "시작",
+      "hg.retry": "한 번 더",
+      "hg.shareX": "X에 올리기",
+      "hg.shareImage": "이미지 공유",
+      "hg.copy": "문구 복사",
+      "hg.save": "이미지 저장",
+      "hg.hint": "이미지를 길게 눌러도 저장할 수 있어요",
+      "hg.copied": "문구를 복사했어요",
+      "hg.copiedPaste": "문구를 복사했어요. 게시물에 붙여 넣어 주세요",
+      "hg.copyFailed": "복사하지 못했어요",
+      "hg.saved": "이미지를 저장했어요",
+      "hg.wait": "이미지를 만드는 중이에요",
+      "hg.sound": "소리",
+    },
   }
-  const LANG_NAMES = { ja: "日本語", en: "English", zh: "繁體中文" }
+  const LANG_NAMES = { ja: "日本語", en: "English", zh: "繁體中文", ko: "한국어" }
 
   const tables = {}
   for (const lang of HG.i18n.supported) tables[lang] = { ...(SHELL[lang] || SHELL.en), ...((game.strings && game.strings[lang]) || {}) }

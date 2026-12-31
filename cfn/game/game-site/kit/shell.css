@@ -10,6 +10,14 @@
   --g-round: "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", system-ui, sans-serif;
 }
 
+html:lang(zh-Hant) {
+  --g-round: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+html:lang(ko) {
+  --g-round: "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
 body {
   background: var(--g-bg);
   color: var(--g-ink);

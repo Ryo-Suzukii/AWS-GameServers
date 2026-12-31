@@ -106,6 +106,19 @@ html:lang(zh-Hant) .hg-ad::before {
   content: "廣告";
 }
 
+html:lang(ko) .hg-ad::before {
+  content: "광고";
+}
+
+/* 言葉に合わせた書体（日本語の書体のまま繁体字やハングルを出すと、字形がまざって見える） */
+html:lang(zh-Hant) body {
+  font-family: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+html:lang(ko) body {
+  font-family: "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
 /* 読み上げにだけ伝える文 */
 .hg-sr {
   position: absolute;

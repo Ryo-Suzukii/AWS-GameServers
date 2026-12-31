@@ -601,13 +601,28 @@ const HG = (() => {
   // 画像づくりの補助（結果の画像は canvas に描く）
   // ---------------------------------------------------------------------------
   const draw = {
+    // canvas の font に入れる文字列。書体は言葉に合わせる（日本語の書体のまま繁体字やハングルを描くと、字形がまざって見える）
     font(size, weight = 700, family = "sans") {
-      const families = {
-        sans: '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI","Meiryo",system-ui,sans-serif',
-        round: '"Hiragino Maru Gothic ProN","Arial Rounded MT Bold","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI",system-ui,sans-serif',
-        serif: '"Hiragino Mincho ProN","Noto Serif JP","Noto Serif CJK JP","Yu Mincho",serif',
-        mono: 'ui-monospace,"SF Mono","Menlo","Consolas","Roboto Mono",monospace',
-      }
+      const lang = i18n.lang
+      const families =
+        lang === "zh"
+          ? {
+              sans: '"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif',
+              round: '"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif',
+              serif: '"Songti TC","Noto Serif TC","Noto Serif CJK TC","PMingLiU",serif',
+            }
+          : lang === "ko"
+            ? {
+                sans: '"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",system-ui,sans-serif',
+                round: '"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",system-ui,sans-serif',
+                serif: '"AppleMyungjo","Noto Serif KR","Noto Serif CJK KR","Batang",serif',
+              }
+            : {
+                sans: '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI","Meiryo",system-ui,sans-serif',
+                round: '"Hiragino Maru Gothic ProN","Arial Rounded MT Bold","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI",system-ui,sans-serif',
+                serif: '"Hiragino Mincho ProN","Noto Serif JP","Noto Serif CJK JP","Yu Mincho",serif',
+              }
+      families.mono = 'ui-monospace,"SF Mono","Menlo","Consolas","Roboto Mono",monospace'
       return `${weight} ${size}px ${families[family] || family}`
     },
     roundRect(ctx, x, y, w, h, r) {

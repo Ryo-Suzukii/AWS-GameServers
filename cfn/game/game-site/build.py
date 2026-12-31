@@ -259,11 +259,13 @@ def game_events(game):
     return events
 
 
-def load_games():
+def load_games(only=""):
     games = []
     for path in sorted((ROOT / "games").glob("*/game.json")):
-        game = read_json(path)
         game_id = path.parent.name
+        if only and game_id != only:
+            continue
+        game = read_json(path)
         if not GAME_ID_RE.match(game_id):
             raise BuildError(f"games/{game_id}: the directory name must be lowercase letters, digits and hyphens")
         for key in ("title", "description"):
@@ -425,9 +427,11 @@ def check_output(dist):
             raise BuildError(f"{path.relative_to(dist)}: unresolved placeholder {left.group(0)}")
 
 
-def build(dist, domain):
+def build(dist, domain, only=""):
     site = load_site(domain)
-    games = load_games()
+    games = load_games(only)
+    if only and not games:
+        raise BuildError(f"games/{only}/game.json does not exist")
     if dist.exists():
         shutil.rmtree(dist)
     dist.mkdir(parents=True)
@@ -446,9 +450,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dist", default=str(ROOT / "dist"), help="output directory (default: dist)")
     parser.add_argument("--domain", default="", help="host name of the site (default: DomainName in cfn_params/param_common.json)")
+    parser.add_argument("--only", default="", help="build only this game (for local testing; never use for a deploy)")
     args = parser.parse_args()
     try:
-        build(Path(args.dist).resolve(), args.domain)
+        build(Path(args.dist).resolve(), args.domain, args.only)
     except BuildError as e:
         print(f"build failed: {e}", file=sys.stderr)
         return 1
