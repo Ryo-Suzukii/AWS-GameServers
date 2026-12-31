@@ -5,6 +5,8 @@ const SERVERS_INTERVAL = 15000
 const LOG_INTERVAL = 5000
 const METRICS_INTERVAL = 60000
 const STATS_INTERVAL = 60000
+const ACCESS_INTERVAL = 300000
+const ALL_HOSTS = "__all__"
 const VIEWERS_INTERVAL = 60000
 const KILLS_SHOWN = 15
 const SVG_NS = "http://www.w3.org/2000/svg"
@@ -18,6 +20,7 @@ let me = null
 let servers = []
 let metrics = null
 let stats = null
+let accessData = null
 
 function el(tag, props = {}, children = []) {
   const node = Object.assign(document.createElement(tag), props)
@@ -255,6 +258,139 @@ async function loadMetrics() {
 }
 
 // ---------------------------------------------------------------------------
+// アクセス（刻みごとの件数の棒グラフ）
+// ---------------------------------------------------------------------------
+function niceMax(value) {
+  if (value <= 4) return 4
+  const unit = 10 ** Math.floor(Math.log10(value))
+  for (const m of [1, 2, 4, 5, 8, 10]) if (value <= m * unit) return m * unit
+  return 10 * unit
+}
+
+// box の中に、points（[[開始時刻, 件数], ...]）の棒グラフを描く。head は見出しの要素（残す）
+function drawBars(box, head, points, label) {
+  const total = points.reduce((sum, p) => sum + p[1], 0)
+  box.querySelector(".chart-total")?.remove()
+  head.append(el("span", { className: "chart-total" }, [el("small", { textContent: "合計" }), total.toLocaleString()]))
+
+  const width = Math.max(box.clientWidth - 32, 200)
+  const height = 180
+  const m = { left: 44, right: 10, top: 8, bottom: 22 }
+  const { start, end, step } = accessData
+  const stepMs = step * 1000
+  const max = niceMax(Math.max(...points.map((p) => p[1]), 1))
+  const x = (t) => m.left + ((t - start) / (end - start)) * (width - m.left - m.right)
+  const y = (v) => m.top + (1 - v / max) * (height - m.top - m.bottom)
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `${label}の推移。合計 ${total} 件` })
+
+  for (const v of [0, max / 4, max / 2, (max * 3) / 4, max]) {
+    root.append(svg("line", { class: "grid", x1: m.left, x2: width - m.right, y1: y(v), y2: y(v) }))
+    const tick = svg("text", { class: "tick", x: m.left - 6, y: y(v) + 4, "text-anchor": "end" })
+    tick.textContent = v.toLocaleString()
+    root.append(tick)
+  }
+  const daily = step >= 86400
+  const ticks = width < 420 ? 3 : 5
+  for (let i = 0; i < ticks; i++) {
+    const t = start + ((end - start) * i) / (ticks - 1)
+    const tick = svg("text", { class: "tick", x: x(t), y: height - 5, "text-anchor": i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" })
+    tick.textContent = daily || end - start > 2 * 86400000 ? new Date(t).toLocaleDateString([], { month: "numeric", day: "numeric" }) : formatTime(t)
+    root.append(tick)
+  }
+
+  // 棒は細めにして、隣との間にすき間を空ける。0 件の刻みは描かない
+  const slot = x(start + stepMs) - x(start)
+  const barWidth = Math.max(Math.min(slot - 2, 24), 1)
+  const bars = points.map(([t, v]) => {
+    if (v <= 0) return null
+    const h = Math.max(y(0) - y(v), 1.5)
+    const r = Math.min(4, barWidth / 2, h)
+    const left = x(t) + (slot - barWidth) / 2
+    const bar = svg("path", { class: "bar-mark", d: `M${left},${y(0)}v${-(h - r)}q0,${-r} ${r},${-r}h${barWidth - 2 * r}q${r},0 ${r},${r}v${h - r}z` })
+    root.append(bar)
+    return bar
+  })
+
+  const tip = el("div", { className: "chart-tip", hidden: true })
+  box.replaceChildren(head, root, tip)
+  const format = daily ? (t) => new Date(t).toLocaleDateString([], { month: "numeric", day: "numeric" }) : (t) => formatTime(t, true)
+  const hover = (index) => {
+    bars.forEach((bar, i) => bar?.classList.toggle("active", i === index))
+    tip.hidden = index == null
+    if (index == null) return
+    const [t, v] = points[index]
+    tip.replaceChildren(el("span", { className: "key" }), el("strong", { textContent: `${v.toLocaleString()} 件` }), daily ? format(t) : `${format(t)} 〜`)
+    const rootRect = root.getBoundingClientRect()
+    const boxRect = box.getBoundingClientRect()
+    const left = rootRect.left - boxRect.left + ((x(t) + slot / 2) / width) * rootRect.width
+    tip.style.top = `${rootRect.top - boxRect.top - 6}px`
+    tip.style.left = `${Math.min(Math.max(left - tip.offsetWidth / 2, 4), box.clientWidth - tip.offsetWidth - 4)}px`
+  }
+  const move = (event) => {
+    const rect = root.getBoundingClientRect()
+    const px = ((event.clientX - rect.left) / rect.width) * width
+    const index = Math.floor((px - m.left) / slot)
+    hover(index >= 0 && index < points.length ? index : null)
+  }
+  root.addEventListener("pointermove", move)
+  root.addEventListener("pointerdown", move)
+  root.addEventListener("pointerleave", () => hover(null))
+}
+
+function chartHead(title) {
+  return el("div", { className: "chart-head" }, [el("span", { className: "chart-title", textContent: title })])
+}
+
+function renderAccess() {
+  if (!accessData) return
+  const { dns, http, games } = accessData
+
+  // ホスト名の選択肢（すべて + 問い合わせの多い順）。選択は更新しても保つ
+  const select = $("access-host")
+  const current = select.value || ALL_HOSTS
+  const names = Object.keys(dns.series)
+  select.replaceChildren(
+    el("option", { value: ALL_HOSTS, textContent: `すべて（${dns.hostCount} 種類）` }),
+    ...names.map((name) => el("option", { value: name, textContent: name })),
+  )
+  select.value = names.includes(current) ? current : ALL_HOSTS
+  const dnsBox = $("access-dns")
+  const dnsHead = dnsBox.querySelector(".chart-head")
+  drawBars(dnsBox, dnsHead, select.value === ALL_HOSTS ? dns.total : dns.series[select.value], "DNS の問い合わせ")
+
+  drawBars($("access-http"), chartHead("コンソールへのリクエスト"), http, "コンソールへのリクエスト")
+  $("access-games").replaceChildren(
+    ...games.map((g) => {
+      const title = `${g.displayName.charAt(0).toUpperCase()}${g.displayName.slice(1)} への接続の試行`
+      const box = el("figure", { className: "card chart" })
+      // 幅を測れるよう、先に画面に置いてから描く
+      queueMicrotask(() => drawBars(box, chartHead(title), g.points, title))
+      return box
+    }),
+  )
+
+  const max = dns.hosts.length ? dns.hosts[0].count : 1
+  const rows = dns.hosts.map((h) => {
+    const bar = el("span", { className: "bar" })
+    bar.style.width = `${(h.count / max) * 100}%`
+    return el("tr", {}, [el("td", { textContent: h.name }), el("td", { textContent: h.count.toLocaleString() }), el("td", {}, [bar])])
+  })
+  const empty = el("tr", {}, [el("td", { className: "muted", colSpan: 3, textContent: "この期間の記録はありません" })])
+  $("access-hosts").replaceChildren(...(rows.length ? rows : [empty]))
+  $("access-updated").textContent = `${new Date().toLocaleTimeString()} 更新`
+}
+
+async function loadAccess() {
+  try {
+    accessData = await api(`/api/access?hours=${$("access-range").value}`)
+    renderAccess()
+    showError("")
+  } catch (e) {
+    showError(e.message)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ゲーム内の統計
 // ---------------------------------------------------------------------------
 function formatPlayTime(seconds) {
@@ -452,6 +588,11 @@ async function main() {
   await loadServers()
   await Promise.all([loadMetrics(), loadLog(), loadStats()])
   setInterval(() => document.hidden || loadStats(), STATS_INTERVAL)
+  // アクセスの集計は数秒かかるので、ほかの表示を待たせない
+  loadAccess()
+  setInterval(() => document.hidden || loadAccess(), ACCESS_INTERVAL)
+  $("access-range").addEventListener("change", loadAccess)
+  $("access-host").addEventListener("change", renderAccess)
   $("stats-server").addEventListener("change", loadStats)
   $("stats-all").addEventListener("change", renderStats)
   setInterval(() => document.hidden || loadMetrics(), METRICS_INTERVAL)
@@ -459,7 +600,10 @@ async function main() {
   let resizeTimer = null
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer)
-    resizeTimer = setTimeout(renderMetrics, 150)
+    resizeTimer = setTimeout(() => {
+      renderMetrics()
+      renderAccess()
+    }, 150)
   })
   setInterval(() => document.hidden || loadServers(), SERVERS_INTERVAL)
   setInterval(() => document.hidden || !$("log-auto").checked || loadLog(), LOG_INTERVAL)

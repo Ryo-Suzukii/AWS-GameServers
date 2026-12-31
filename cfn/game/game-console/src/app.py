@@ -19,6 +19,7 @@ import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import access
 import boto3
 import terraria
 from botocore.exceptions import ClientError
@@ -81,6 +82,13 @@ ec2 = boto3.client("ec2", region_name=TARGET_REGION)
 logs = boto3.client("logs", region_name=TARGET_REGION)
 cloudwatch = boto3.client("cloudwatch", region_name=TARGET_REGION)
 s3 = boto3.client("s3", region_name=TARGET_REGION)
+# このスタックと同じリージョン（us-east-1）にあるもの: DNS の問い合わせログと CloudFront のメトリクス
+logs_home = boto3.client("logs")
+cloudwatch_home = boto3.client("cloudwatch")
+cloudfront = boto3.client("cloudfront")
+
+ACCESS_CACHE_SECONDS = 300
+_access_cache = {}
 
 # ゲーム内の統計に対応しているゲーム（表示名 → 集計関数）。結果は少しの間キャッシュする
 STATS_CACHE_SECONDS = 30
@@ -408,6 +416,35 @@ def terraria_stats(server):
 
 
 STATS_PROVIDERS = {"terraria": terraria_stats}
+# ゲームのログで、クライアントの接続を表す行に含まれる文字列（「アクセス」の接続試行のグラフ用）
+CONNECT_PATTERNS = {"terraria": terraria.CONNECT_PATTERN}
+
+
+def get_access_stats(hours):
+    """ドメインへのアクセスの集計。Logs Insights の実行に数秒かかるので、少しの間キャッシュする。"""
+    cached = _access_cache.get(hours)
+    if cached and cached[0] > time.time():
+        return cached[1]
+    games = [
+        {"name": s["name"], "displayName": s["displayName"], "logGroup": LOG_GROUP_PREFIX + s["name"], "pattern": CONNECT_PATTERNS[s["displayName"]]}
+        for s in list_servers()
+        if s["displayName"] in CONNECT_PATTERNS
+    ]
+    try:
+        data = access.collect(
+            hours,
+            logs_home=logs_home,
+            logs_target=logs,
+            cloudwatch_home=cloudwatch_home,
+            cloudfront=cloudfront,
+            query_log_group=os.environ["QUERY_LOG_GROUP"],
+            site_domain=SITE_DOMAIN,
+            games=games,
+        )
+    except access.QueryTimeoutError as e:
+        raise HttpError(504, "集計に時間がかかっています。少し待ってからもう一度お試しください") from e
+    _access_cache[hours] = (time.time() + ACCESS_CACHE_SECONDS, data)
+    return data
 
 
 def get_stats(name):
@@ -561,6 +598,14 @@ def api(method, path, event, email, role):
         if minutes not in METRIC_RANGES:
             raise HttpError(400, "minutes が不正です")
         return json_response(get_metrics(params.get("server", ""), minutes))
+    if route == ("GET", "/api/access"):
+        try:
+            hours = int(params.get("hours", "24"))
+        except ValueError as e:
+            raise HttpError(400, "hours が不正です") from e
+        if hours not in access.RANGES:
+            raise HttpError(400, "hours が不正です")
+        return json_response(get_access_stats(hours))
     if route == ("GET", "/api/stats"):
         return json_response(get_stats(params.get("server", "")))
     if route == ("GET", "/api/viewers"):

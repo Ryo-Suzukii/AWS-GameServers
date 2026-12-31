@@ -15,6 +15,8 @@ LOG_FILTER = '?"has joined." ?"has left." ?"Starting the server"'
 JOIN_RE = re.compile(r"^(?P<name>.+) has joined\.$")
 LEAVE_RE = re.compile(r"^(?P<name>.+) has left\.$")
 BOOT_MARKER = "Starting the server"
+# クライアントが接続してきたときにコンソールに出る行（"<IP>:<ポート> is connecting..."）
+CONNECT_PATTERN = "is connecting"
 
 # .wld のセクションの並び（先頭のポインター表の順）
 SECTION_HEADER = 0

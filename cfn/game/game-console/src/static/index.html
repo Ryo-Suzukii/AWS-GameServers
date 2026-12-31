@@ -98,6 +98,41 @@
 
   <section>
     <div class="section-head">
+      <h2>アクセス</h2>
+      <div class="controls">
+        <select id="access-range" aria-label="表示範囲">
+          <option value="24" selected>直近 24 時間</option>
+          <option value="168">直近 7 日</option>
+          <option value="720">直近 30 日</option>
+          <option value="2160">直近 90 日</option>
+        </select>
+        <span id="access-updated" class="muted small-text"></span>
+      </div>
+    </div>
+    <div class="charts">
+      <figure class="card chart wide" id="access-dns">
+        <div class="chart-head">
+          <span class="chart-title">DNS の問い合わせ</span>
+          <select id="access-host" aria-label="ホスト名"></select>
+        </div>
+      </figure>
+      <figure class="card chart" id="access-http"></figure>
+      <div id="access-games" class="chart-group"></div>
+    </div>
+    <details class="chart-table" open>
+      <summary>ホスト名別の問い合わせ数</summary>
+      <div class="table-scroll">
+        <table class="table kills">
+          <thead><tr><th>ホスト名</th><th>問い合わせ数</th><th aria-hidden="true"></th></tr></thead>
+          <tbody id="access-hosts"></tbody>
+        </table>
+      </div>
+    </details>
+    <p class="muted small-text">DNS の問い合わせ数は、アクセス数そのものではありません（途中の DNS サーバーが結果を覚えている約 30 秒間は数に入らず、IP アドレスを直接指定した接続も含まれません）。存在しない名前への問い合わせも数えています。記録は 90 日間保存されます。</p>
+  </section>
+
+  <section>
+    <div class="section-head">
       <h2>ログ</h2>
       <div class="controls">
         <select id="log-server" aria-label="サーバー"></select>

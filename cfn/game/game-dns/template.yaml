@@ -42,7 +42,8 @@ Parameters:
 
   QueryLogRetentionInDays:
     Type: Number
-    Default: 1
+    Default: 90
+    Description: DNS の問い合わせログの保存日数（game-console の「アクセス」のグラフで使う）
 
 Rules:
   MustBeUsEast1:
