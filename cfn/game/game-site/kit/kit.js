@@ -126,8 +126,8 @@ const HG = (() => {
       doc.body.appendChild(probe)
       const domWidth = probe.getBoundingClientRect().width
       probe.remove()
-      // 測れなかった（要素が表示されていない）ときは、拡大なしとして扱う
-      if (!(domWidth > 0)) return 1
+      // 測れなかった（要素が表示されていない）ときは、分からないと答える
+      if (!(domWidth > 0)) return null
       const ctx = doc.createElement("canvas").getContext("2d")
       ctx.font = "100px monospace"
       const canvasWidth = ctx.measureText("mmmmmmmmmm").width
@@ -154,8 +154,15 @@ const HG = (() => {
     const fixText = () => {
       if (!doc.body) return
       // 打ち消したあとの倍率を測り直すので、いったん元に戻してから測る
+      const before = root.style.fontSize
       root.style.fontSize = ""
-      textScale = measureTextScale()
+      const measured = measureTextScale()
+      if (measured === null) {
+        // 測れなかったときは、前の打ち消しをそのまま保つ
+        root.style.fontSize = before
+        return
+      }
+      textScale = measured
       // ブラウザの標準の文字サイズ（ふつうは 16px）を変えている場合は、rem で決めた文字だけが大きくなる。
       // ゲームの画面は文字の大きさを前提に組んであるので、ゲームのページではこれも打ち消す
       if (config.game) {
