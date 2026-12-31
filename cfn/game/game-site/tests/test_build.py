@@ -301,8 +301,22 @@ def main():
         (work / "games/demo" / name).write_text(text, encoding="utf-8")
         ok("is hidden by ad blockers" in run([sys.executable, "build.py", "--dist", str(tmp / "bad")], work, expect=1), name)
     work = make_site(tmp)
-    (work / "games/demo/demo.css").write_text(".hg-ad{margin:0}[data-ad-status]{margin:0}.load-ad{x:1}.bad-name{x:1}\n", encoding="utf-8")
+    (work / "games/demo/demo.css").write_text(
+        ".hg-ad{margin:0}[data-ad-status]{margin:0}.load-ad{x:1}.bad-name{x:1}.x{grid-area:ad-slot}\n/* ad-free while playing */\n", encoding="utf-8"
+    )
+    # コメントや文章の中の言葉（ad-free、ad-hoc）は、名前ではないので通す
+    (work / "games/demo/demo.js").write_text(
+        DEMO_JS + '// This game is ad-free while playing, and uses no ad-hoc tricks.\nwindow.demo.note = "No ads-just play"\n', encoding="utf-8"
+    )
     run([sys.executable, "build.py", "--dist", str(dist)], work)
+    for name, text in [
+        ("demo.js", DEMO_JS + 'el.className = `demo${on ? " ad-new" : ""}`\n'),
+        ("demo.js", DEMO_JS + 'document.querySelector(".ad-box")\n'),
+        ("demo.css", "#ad-top{x:1}\n"),
+    ]:
+        work = make_site(tmp)
+        (work / "games/demo" / name).write_text(text, encoding="utf-8")
+        ok("is hidden by ad blockers" in run([sys.executable, "build.py", "--dist", str(tmp / "bad")], work, expect=1), [name, text[-40:]])
 
     # サムネイル: 名前の間違いは失敗にする。指定が無ければサイトの画像を使う
     work = make_site(tmp)

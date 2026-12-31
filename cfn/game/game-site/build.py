@@ -507,7 +507,14 @@ def check_output(dist):
 DIST_MARKER = ".hg-dist"
 
 
-AD_NAME_RE = re.compile(r"(?<![A-Za-z0-9_-])ads?-[a-z]")
+# ad- / ads- で始まる名前が現れうる書き方: HTML の class / id の値、CSS のセレクタ（.ad-… / #ad-…）、JS の文字列の先頭
+# （"ad-book"、" ad-new"、".ad-x" など）。コメントや文章の中の ad-free のような言葉は対象にしない
+AD_NAME_RES = [
+    re.compile(r"""(?:class|id)\s*=\s*["'][^"']*(?<![A-Za-z0-9_-])(ads?-[a-z][A-Za-z0-9_-]*)"""),
+    re.compile(r"""(?<![A-Za-z0-9_-])[.#](ads?-[a-z][A-Za-z0-9_-]*)"""),
+    re.compile(r"""["'`]\s*[.#]?(ads?-[a-z][A-Za-z0-9_-]*)"""),
+]
+COMMENT_RE = re.compile(r"/\*.*?\*/|<!--.*?-->|(?<![:\\])//[^\n]*", re.DOTALL)
 
 
 def check_names(game_id):
@@ -519,12 +526,15 @@ def check_names(game_id):
     for path in sorted(src.iterdir()):
         if path.suffix not in (".html", ".css", ".js"):
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
-            found = AD_NAME_RE.search(line)
-            if found:
-                raise BuildError(
-                    f"games/{game_id}/{path.name}:{number}: a name starting with {found.group(0)[:-1]} is hidden by ad blockers; use another prefix"
-                )
+        # コメントは見ない（行番号がずれないよう、改行は残す）
+        text = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), path.read_text(encoding="utf-8"))
+        for number, line in enumerate(text.split("\n"), 1):
+            for pattern in AD_NAME_RES:
+                found = pattern.search(line)
+                if found:
+                    raise BuildError(
+                        f"games/{game_id}/{path.name}:{number}: the name {found.group(1)} is hidden by ad blockers (names starting with ad- or ads-); use another prefix"
+                    )
 
 
 def check_sources():

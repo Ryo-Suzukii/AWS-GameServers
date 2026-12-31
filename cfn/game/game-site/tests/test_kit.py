@@ -491,6 +491,19 @@ def main():
             "document.getElementById('ad4').hidden === true && document.getElementById('ad3').hidden === false && document.querySelector('#ad3 iframe').style.height === '250px'",
             timeout=5000,
         )
+        # 広告のページが止められて、中の枠がつぶれている（表示されない）ときも、置き場所は消える
+        pg.evaluate(
+            """(() => { const el = document.createElement('div'); el.className = 'hg-ad'; el.dataset.placement = 'result'; el.id = 'ad5'; document.body.appendChild(el); HG.ads.mount(el)
+            el.querySelector('iframe').style.display = 'none' })()"""
+        )
+        pg.wait_for_function("document.getElementById('ad5').hidden === true", timeout=5000)
+        # 遊んでいる間（場面のほかは隠している間）に文字の大きさを測り直しても、打ち消しが外れない
+        scale = pg.evaluate(
+            """(() => { const style = document.createElement('style'); style.textContent = 'body.hg-playing > :not(#stage) { display: none !important }'; document.head.appendChild(style)
+            document.body.classList.add('hg-playing'); window.dispatchEvent(new Event('load'))
+            return new Promise((resolve) => setTimeout(() => { document.body.classList.remove('hg-playing'); style.remove(); resolve([HG.viewport.textScale, document.documentElement.style.fontSize]) }, 200)) })()"""
+        )
+        ok(scale[0] == 1 and "Infinity" not in scale[1] and "NaN" not in scale[1], scale)
         # 用意の無い枠は表示しない
         ok(
             pg.evaluate(

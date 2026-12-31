@@ -122,10 +122,12 @@ const HG = (() => {
       // DOM の文字幅と、文字の拡大の影響を受けない canvas の文字幅を比べる
       const probe = doc.createElement("span")
       probe.textContent = "mmmmmmmmmm"
-      probe.style.cssText = "position:absolute;left:-9999px;top:0;font:100px monospace;white-space:nowrap;visibility:hidden"
+      probe.style.cssText = "display:inline-block !important;position:absolute;left:-9999px;top:0;font:100px monospace;white-space:nowrap;visibility:hidden"
       doc.body.appendChild(probe)
       const domWidth = probe.getBoundingClientRect().width
       probe.remove()
+      // 測れなかった（要素が表示されていない）ときは、拡大なしとして扱う
+      if (!(domWidth > 0)) return 1
       const ctx = doc.createElement("canvas").getContext("2d")
       ctx.font = "100px monospace"
       const canvasWidth = ctx.measureText("mmmmmmmmmm").width
@@ -161,14 +163,15 @@ const HG = (() => {
         const width = (font) => {
           const probe = doc.createElement("span")
           probe.textContent = "mmmmmmmmmm"
-          probe.style.cssText = `position:absolute;left:-9999px;top:0;font:${font} monospace;white-space:nowrap;visibility:hidden`
+          probe.style.cssText = `display:inline-block !important;position:absolute;left:-9999px;top:0;font:${font} monospace;white-space:nowrap;visibility:hidden`
           doc.body.appendChild(probe)
           const w = probe.getBoundingClientRect().width
           probe.remove()
           return w
         }
         const px = width("160px")
-        const base = px > 0 ? width("10rem") / px : 1
+        const rem = width("10rem")
+        const base = px > 0 && rem > 0 ? rem / px : 1
         if (base > 1.04 || base < 0.96) textScale *= base
       }
       if (textScale !== 1) root.style.fontSize = `${(100 / textScale).toFixed(2)}%`
@@ -801,9 +804,9 @@ const HG = (() => {
         for (const ms of AD_CHECKS) setTimeout(fit, ms)
       })
       // 広告のページそのものが読み込めなかった場合（広告を止める機能や通信の失敗）も含めて、何も出ていなければ枠を消す。
-      // 枠が画面に出ていない間（すぐ次を遊び始めた場合など）は大きさを測れないので、出ているときに確かめる
+      // 置き場所ごと画面に出ていない間（すぐ次を遊び始めた場合など）は大きさを測れないので、出ているときに確かめる
       const decide = () => {
-        if (frame.getClientRects().length === 0) {
+        if (el.getClientRects().length === 0) {
           setTimeout(decide, 2000)
           return
         }
