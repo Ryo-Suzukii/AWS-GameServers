@@ -412,8 +412,8 @@ const Card = (() => {
     else {
       // 4 つ以上あるときは 2 行に分ける（1 行に詰めると、スマホでは読めない大きさになる）
       const cut = Math.ceil(facts.length / 2)
-      HG.draw.fitText(g, facts.slice(0, cut).join(sep), 56, 1110, 650, 28, { weight: 700, family: "round", min: 20 })
-      HG.draw.fitText(g, facts.slice(cut).join(sep), 56, 1146, 650, 28, { weight: 700, family: "round", min: 20 })
+      HG.draw.fitText(g, facts.slice(0, cut).join(sep), 56, 1094, 650, 27, { weight: 700, family: "round", min: 20 })
+      HG.draw.fitText(g, facts.slice(cut).join(sep), 56, 1127, 650, 27, { weight: 700, family: "round", min: 20 })
     }
 
     // お客様の声
