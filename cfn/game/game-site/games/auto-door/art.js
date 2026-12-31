@@ -158,7 +158,7 @@ const Art = (() => {
     passer: { style: "beanie", item: "" },
     mirror: { style: "fluffy", item: "" },
     reader: { style: "short", item: "" },
-    granny: { style: "bun", item: "cane", coat: "#d9c3e6", pants: "#a595b5", hair: "#e9e4ee", size: 0.8 },
+    granny: { style: "bun", item: "bag", coat: "#d9c3e6", pants: "#a595b5", hair: "#e9e4ee", size: 0.8 },
     kid: { style: "yellow", item: "randoseru", coat: "#bfe0f2", pants: "#7f9fc4", hat: "#ffd95e", size: 0.6 },
     manager: { style: "short", item: "apron", coat: "#fff6e6", pants: "#9a8f86", hair: "#5a4338", scarf: "" },
     queue: { style: "beanie", item: "" },
@@ -170,7 +170,7 @@ const Art = (() => {
       kind,
       style: base.style,
       item: base.item,
-      size: base.size || 1,
+      size: base.size || 0.93 + 0.035 * ((a * 2 + b * 3) % 5),
       coat: base.coat || COATS[a % COATS.length],
       pants: base.pants || PANTS[a % PANTS.length],
       scarf: base.scarf === "" ? "" : SCARVES[b % SCARVES.length],
@@ -178,6 +178,21 @@ const Art = (() => {
       hair: base.hair || HAIRS[(a + b) % HAIRS.length],
       skin: SKIN,
     }
+  }
+
+  // 跡が多いときは、古いものを薄くして、新しい顔が見分けられるようにする（i 番目 / 全 n 個。4 個までは薄くしない）
+  function printFade(i, n) {
+    if (n <= 4) return 1
+    return Math.max(0.42, 1 - 0.58 * ((n - 1 - i) / (n - 1)) * Math.min(1, (n - 4) / 4))
+  }
+
+  // 番号の札を、ほかの札と重ならない段に置く。placed は置き終わった札の [x, 段]。x と r（札の半径）は、ガラスの幅を 1 とした値
+  function tagRow(placed, x, r, prefer) {
+    for (let i = 0; i < 6; i++) {
+      const row = (prefer + i) % 6
+      if (!placed.some((t) => t[1] === row && Math.abs(t[0] - x) < r * 2.2)) return row
+    }
+    return prefer
   }
 
   // 人のポーズ。描く側が使い回す（毎フレーム作り直さない）
@@ -402,10 +417,6 @@ const Art = (() => {
           wline(g, hx + H * 0.02, hy + H * 0.08, hx + H * 0.05, hy - H * 0.02, seed + 44, lw * 1.8, "#f7f7ee")
         }
         rrect(g, hx - H * 0.075, hy + H * 0.035, H * 0.15, H * 0.14, H * 0.025, "#fdf1dc", seed + 42)
-      } else if (L.item === "cane") {
-        const hx = (side ? lhx : rhx) * H
-        const hy = (side ? lhy : rhy) * H
-        wline(g, hx, hy, hx + (side ? dir : 1) * H * 0.04, -H * 0.01, seed + 45, lw * 1.5, pr ? "#ffffff" : "#b98a62")
       }
     }
 
@@ -629,7 +640,7 @@ const Art = (() => {
       S.ink = ink || INK
       S.print = false
     },
-    jit, blobPath, blob, rrectPath, rrect, wline, limb, paint, look, pose, resetPose, figure, pigeon, printPose, tag,
+    jit, blobPath, blob, rrectPath, rrect, wline, limb, paint, look, pose, resetPose, figure, pigeon, printPose, tag, printFade, tagRow,
   }
 })()
 

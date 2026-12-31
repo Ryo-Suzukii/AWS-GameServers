@@ -295,7 +295,9 @@ const Card = (() => {
       g.textAlign = "center"
       g.fillText(s(lang, "card.clean"), cx, gt + gh * 0.84)
     }
-    for (const p of prints) {
+    for (let i = 0; i < prints.length; i++) {
+      const p = prints[i]
+      const fade = Art.printFade(i, prints.length)
       const ph = HF * (p.s || 1)
       const cw = Math.ceil(ph * 1.3)
       const ch = Math.ceil(ph * 1.02 + 10)
@@ -311,18 +313,22 @@ const Card = (() => {
       const px = gx0 + gw * p.x - cw / 2
       const py = gy - ch + 5
       // くもった光のにじみ
-      g.globalAlpha = 0.16
+      g.globalAlpha = 0.16 * fade
       for (const e of [16, 9]) g.drawImage(cv, px - e, py - e, cw + e * 2, ch + e * 2)
-      g.globalAlpha = 0.95
+      g.globalAlpha = 0.95 * fade
       g.drawImage(cv, px, py)
-      g.drawImage(cv, px, py)
+      // 新しい跡は重ねて描いて、はっきり見せる
+      if (fade > 0.8) g.drawImage(cv, px, py)
       g.globalAlpha = 1
     }
+    // 番号の札は、重ならない段に置く
+    const placed = []
     for (const p of prints) {
       const ph = HF * (p.s || 1)
       const tx = gx0 + gw * p.x + ph * 0.34 * (p.n % 2 ? 1 : -1)
-      const ty = gy - ph * (0.12 + 0.11 * ((p.n >> 1) % 4))
-      Art.tag(g, tx, ty, 23, p.n, 1)
+      const row = Art.tagRow(placed, (tx - gx0) / gw, 23 / gw, (p.n >> 1) % 4)
+      placed.push([(tx - gx0) / gw, row])
+      Art.tag(g, tx, gy - ph * (0.12 + 0.11 * row), 23, p.n, 1)
     }
     g.fillStyle = "rgba(255,255,255,0.92)"
     g.font = font(26, 800)

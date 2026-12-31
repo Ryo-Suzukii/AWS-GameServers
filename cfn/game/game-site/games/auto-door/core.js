@@ -544,17 +544,25 @@ const Core = (() => {
       let k = backOut((d.now - p.born - 0.62) / 0.22)
       if (d.phase === "closing" && closeT > 0.4) k = backOut((closeT - 1.0 - i * gap) / 0.2)
       if (k <= 0) continue
-      tagPos(p, off)
+      tagPos(p, off, d.prints, i)
       if (PT.x < L.fx0 + 8 || PT.x > L.fx1 - 8) continue
       Art.tag(g, PT.x + shx, PT.y, 11.5 * L.fs, p.n, k)
     }
   }
 
-  function tagPos(p, off) {
+  // 札の位置。段は、先に置いた札と重ならないように 1 回だけ決めて覚えておく
+  function tagPos(p, off, prints, i) {
     const H = L.HF * p.s
     const tx = L.cx + p.x * L.FW + H * 0.34 * (p.n % 2 ? 1 : -1)
+    if (p.row === undefined) {
+      const w = 2 * L.FW
+      p.tx = (tx - L.cx) / w
+      const placed = []
+      for (let j = 0; j < i; j++) if (prints[j].row !== undefined) placed.push([prints[j].tx, prints[j].row])
+      p.row = Art.tagRow(placed, p.tx, (11.5 * L.fs) / w, (p.n >> 1) % 4)
+    }
     PT.x = tx + (tx >= L.cx ? off : -off)
-    PT.y = L.gy - H * (0.12 + 0.11 * ((p.n >> 1) % 4))
+    PT.y = L.gy - H * (0.12 + 0.11 * p.row)
   }
   const PT = { x: 0, y: 0 }
 
@@ -1641,10 +1649,14 @@ const Core = (() => {
     g.drawImage(leafB, cx + off + shx - 2, ly, L.leaf + 4, GH - 4)
     const glow = d.phase === "closing" ? clamp((closeT - 0.5) / 0.5, 0, 1) : 0
     for (const p of d.extras) drawPrint(p, off, shx, 0.7 * clamp((d.now - p.born) / 0.5, 0, 1), 0)
-    for (const p of d.prints) drawPrint(p, off, shx, 0.88 * clamp((d.now - p.born) / 0.5, 0, 1), 0)
+    const np = d.prints.length
+    for (let i = 0; i < np; i++) {
+      const p = d.prints[i]
+      drawPrint(p, off, shx, 0.88 * Art.printFade(i, np) * clamp((d.now - p.born) / 0.5, 0, 1), 0)
+    }
     for (const p of d.extras) {
       if (p.k !== "manager" || d.now - p.born < 0.7) continue
-      tagPos(p, off)
+      tagPos(p, off, d.extras, 0)
       const k = backOut((d.now - p.born - 0.7) / 0.25)
       g.save()
       g.translate(PT.x + shx, PT.y - L.HF * 0.1)
@@ -1763,9 +1775,10 @@ const Core = (() => {
       g.beginPath()
       g.rect(fx0 + L.post, gt + 3, GW - L.post * 2, GH - 5)
       g.clip()
-      for (const p of d.prints) {
-        drawPrint(p, off, 0, 0.3 * glow, 3)
-        drawPrint(p, off, 0, glow, 0)
+      for (let i = 0; i < np; i++) {
+        const fade = Art.printFade(i, np)
+        drawPrint(d.prints[i], off, 0, 0.3 * glow * fade, 3)
+        drawPrint(d.prints[i], off, 0, glow * fade, 0)
       }
       g.restore()
     }
