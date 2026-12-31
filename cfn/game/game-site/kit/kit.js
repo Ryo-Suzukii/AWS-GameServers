@@ -60,6 +60,9 @@ const HG = (() => {
     }
   })()
 
+  // 文の中の単語の切れ目を調べる道具（使えるブラウザだけ。言葉を切り替えたら作り直す）
+  let segmenter
+
   // ---------------------------------------------------------------------------
   // 言語（?lang= > 前回の選択 > ブラウザの設定）
   // ---------------------------------------------------------------------------
@@ -91,6 +94,7 @@ const HG = (() => {
         lang = code
         store.set("lang", code)
         apply()
+        segmenter = undefined
       },
       // tables = { ja: {key: "..."}, en: {...} }
       define(t) {
@@ -220,30 +224,39 @@ const HG = (() => {
       for (const type of ["contextmenu", "selectstart", "dragstart", "gesturestart", "dblclick"]) el.addEventListener(type, stop)
       el.addEventListener("touchmove", stop, { passive: false })
     },
-    // 1 本目の指（またはマウス）だけを追う。座標は el の左上からの CSS ピクセル
+    // 押している指（やマウス）をすべて覚えておく。down は 1 本目が触れたとき、up は最後の 1 本が離れたときに呼ぶ
+    // （持ち替えで、次の指が先に触れてから前の指を離しても、押しっぱなしの扱いが続く）。
+    // move は、いちばん新しく触れた指の位置。座標は el の左上からの CSS ピクセル
     pointer(el, { down, move, up }) {
-      let active = null
+      const active = new Set()
+      let lead = null
       const point = (e) => {
         const rect = el.getBoundingClientRect()
         return { x: e.clientX - rect.left, y: e.clientY - rect.top, id: e.pointerId, time: e.timeStamp }
       }
       el.addEventListener("pointerdown", (e) => {
-        if (active !== null || (e.pointerType === "mouse" && e.button !== 0)) return
-        active = e.pointerId
+        if (active.has(e.pointerId) || (e.pointerType === "mouse" && e.button !== 0)) return
+        const first = active.size === 0
+        active.add(e.pointerId)
+        lead = e.pointerId
         try {
           el.setPointerCapture(e.pointerId)
         } catch {
           // 取れなくても続ける
         }
-        if (down) down(point(e), e)
+        if (first) {
+          if (down) down(point(e), e)
+        } else if (move) move(point(e), e)
       })
       el.addEventListener("pointermove", (e) => {
-        if (e.pointerId === active && move) move(point(e), e)
+        if (e.pointerId === lead && move) move(point(e), e)
       })
       const end = (e) => {
-        if (e.pointerId !== active) return
-        active = null
-        if (up) up(point(e), e)
+        if (!active.delete(e.pointerId)) return
+        if (active.size === 0) {
+          lead = null
+          if (up) up(point(e), e)
+        } else if (lead === e.pointerId) lead = [...active].pop()
       }
       // 指が el の外で離れても、押しっぱなしの扱いが残らないよう、画面全体でも受ける（電話の着信などでの中断も「離した」とみなす）
       for (const target of [el, window]) {
@@ -251,11 +264,16 @@ const HG = (() => {
         target.addEventListener("pointercancel", end)
       }
       el.addEventListener("lostpointercapture", end)
-      window.addEventListener("blur", () => {
-        if (active === null) return
-        const id = active
-        active = null
+      const releaseAll = () => {
+        if (active.size === 0) return
+        const id = lead
+        active.clear()
+        lead = null
         if (up) up({ x: 0, y: 0, id, time: performance.now() }, null)
+      }
+      window.addEventListener("blur", releaseAll)
+      doc.addEventListener("visibilitychange", () => {
+        if (doc.hidden) releaseAll()
       })
     },
   }
@@ -664,12 +682,25 @@ const HG = (() => {
     },
     // 日本語を幅で折り返す（行頭に置けない句読点やかっこは前の行に残す）。行の配列を返す
     wrap(ctx, text, maxWidth) {
+      if (segmenter === undefined) {
+        try {
+          segmenter = new Intl.Segmenter(i18n.lang === "zh" ? "zh-Hant" : i18n.lang, { granularity: "word" })
+        } catch {
+          segmenter = null
+        }
+      }
       const noStart = "、。，．,.!?！？)）」』】〕］｝〉》ー…‥・ゝゞ々ぁぃぅぇぉっゃゅょァィゥェォッャュョ%％"
       const noEnd = "(（「『【〔［｛〈《"
       const lines = []
       for (const paragraph of String(text).split("\n")) {
-        // 英単語と数字は途中で切らない
-        const tokens = paragraph.match(/[A-Za-z0-9#@:/._%+-]+|\s+|[\s\S]/gu) || []
+        // 英単語・数字・URL は途中で切らない。そのほかは、ブラウザが単語の切れ目を知っていれば（Intl.Segmenter）それに従い、
+        // 知らなければ、ハングルは空白で、ほかの文字は 1 文字ずつ切れるものとして扱う
+        const tokens = []
+        for (const run of paragraph.match(/[A-Za-z0-9#@:/._%+-]+|\s+|[^A-Za-z0-9#@:/._%+\s-]+/gu) || []) {
+          if (/^[A-Za-z0-9#@:/._%+\s-]/.test(run)) tokens.push(run)
+          else if (segmenter) for (const part of segmenter.segment(run)) tokens.push(part.segment)
+          else tokens.push(...(run.match(/[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]+|[\s\S]/gu) || []))
+        }
         let line = ""
         for (const token of tokens) {
           if (ctx.measureText(line + token).width <= maxWidth || line === "") {
@@ -726,6 +757,9 @@ const HG = (() => {
       frame.src = `/ad/${placement}.html`
       frame.title = "ad"
       frame.setAttribute("scrolling", "no")
+      // 広告の中身が、タップされていないのにページ全体を別のサイトへ移動させること（強制リダイレクト）を防ぐ。
+      // それ以外（スクリプト、Cookie、タップでの移動、新しいタブ）は、ふつうのページに貼ったときと同じように許す
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation")
       frame.style.cssText = `display:block;width:100%;height:${size ? size[2] : 100}px;border:0`
       // 広告の大きさに枠の高さを合わせる。10 秒たっても何も表示されなければ（広告が無い、通信が遮断されている）枠ごと消す
       const inner = () => {

@@ -180,16 +180,16 @@ const Art = (() => {
     }
   }
 
-  // 跡が多いときは、古いものを薄くして、新しい顔が見分けられるようにする（i 番目 / 全 n 個。4 個までは薄くしない）
+  // 跡が増えてきたら、古いものを薄くして、新しい顔が見分けられるようにする（i 番目 / 全 n 個。2 個までは薄くしない）
   function printFade(i, n) {
-    if (n <= 4) return 1
-    return Math.max(0.42, 1 - 0.58 * ((n - 1 - i) / (n - 1)) * Math.min(1, (n - 4) / 4))
+    if (n <= 2) return 1
+    return Math.max(0.3, 1 - 0.7 * ((n - 1 - i) / (n - 1)) * Math.min(1, (n - 2) / 4))
   }
 
   // 番号の札を、ほかの札と重ならない段に置く。placed は置き終わった札の [x, 段]。x と r（札の半径）は、ガラスの幅を 1 とした値
-  function tagRow(placed, x, r, prefer) {
-    for (let i = 0; i < 6; i++) {
-      const row = (prefer + i) % 6
+  function tagRow(placed, x, r, prefer, rows) {
+    for (let i = 0; i < rows; i++) {
+      const row = (prefer + i) % rows
       if (!placed.some((t) => t[1] === row && Math.abs(t[0] - x) < r * 2.2)) return row
     }
     return prefer

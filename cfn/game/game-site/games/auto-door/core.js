@@ -36,6 +36,7 @@ const Core = (() => {
   let lampOn = 0
   let matDip = 0
   let closeT = 0
+  let impact = false
   let finished = false
   let hintKeep = false
   let wantBegin = false
@@ -88,7 +89,7 @@ const Core = (() => {
       bonk: t("hud.bonk"), nin: t("hud.nin"), inside: t("hud.inside"), came: t("hud.came"), sensor: t("sign.sensor"),
       auto: t("sign.auto"), manual: t("sign.manual"), hold: t("hint.hold"), keep: t("hint.keep"), open: t("banner.open"),
       close: t("banner.close"), ween: t("fx.ween"), peta: t("fx.peta"), samu: t("fx.samu"), menu: t("sign.menu"),
-      judge: t("card.judge"), boss: t("tag.boss"), kounin: t("sign.kounin"), skip: t("hint.skip"), season: SEASON ? t(`sign.${SEASON}`) : "",
+      judge: t("card.judge"), boss: t("tag.boss"), kounin: t("sign.kounin"), skip: t("hint.skip"), season: SEASON ? t(`sign.${SEASON}`) : "", prep: t("sign.prep"),
     }
     fontCache.clear()
   }
@@ -588,10 +589,10 @@ const Core = (() => {
       p.tx = (tx - L.cx) / w
       const placed = []
       for (let j = 0; j < i; j++) if (prints[j].row !== undefined) placed.push([prints[j].tx, prints[j].row])
-      p.row = Art.tagRow(placed, p.tx, (11.5 * L.fs) / w, (p.n >> 1) % 4)
+      p.row = Art.tagRow(placed, p.tx, (11.5 * L.fs) / w, (p.n >> 1) % 4, 4)
     }
     PT.x = tx + (tx >= L.cx ? off : -off)
-    PT.y = L.gy - H * (0.12 + 0.11 * p.row)
+    PT.y = L.gy - H * 0.6 + p.row * 25 * L.fs
   }
   const PT = { x: 0, y: 0 }
 
@@ -600,7 +601,8 @@ const Core = (() => {
     g.font = F(15 * L.fs, 800)
     const full = g.measureText(text).width
     const max = L.w * 0.74
-    const lines = HG.draw.wrap(g, text, full > max ? Math.max(full * 0.56, L.w * 0.5) : max)
+    // 長い字幕は、文言の側で切れ目（\n）を決めてある。それ以外は、幅に収まらなければ 2 行に分ける
+    const lines = text.includes("\n") ? HG.draw.wrap(g, text, max) : HG.draw.wrap(g, text, full > max ? Math.max(full * 0.56, L.w * 0.5) : max)
     let width = 0
     for (const line of lines) width = Math.max(width, g.measureText(line).width)
     const item = { lines, width, t: 0, dur: 1.25 + (lines.length > 1 ? 0.55 : 0) + Math.min(0.4, text.length * 0.012), tilt: (Art.jit(text.length, 3) * 0.02) }
@@ -806,6 +808,24 @@ const Core = (() => {
       mgr.t += dt
       if (mgr.t >= 1.3) mgr.mode = "counter"
     }
+    if (d.phase === "day" && mgr.mode === "none" && !d.visitors.some((v) => v.kind === "manager")) mgr.mode = "counter"
+    // ぶつかった瞬間は、その近くの古い跡を薄くして、つぶれた顔が見えるようにする（すぐ薄くなり、ゆっくり戻る）
+    let hitX = null
+    let hitN = -1
+    for (const v of d.visitors) {
+      if (v.state === "bonk" || (v.state === "slide" && v.st < 0.42)) {
+        hitX = v.x
+        hitN = v.n
+      }
+    }
+    for (const list of [d.prints, d.extras]) {
+      for (const q of list) {
+        const target = hitX !== null && (q.n === 0 || q.n !== hitN) && Math.abs(q.x - hitX) < 0.4 ? 0.22 : 1
+        const now = q.dk === undefined ? 1 : q.dk
+        q.dk = now + (target - now) * Math.min(1, dt * (target < now ? 30 : 4))
+      }
+    }
+    impact = hitX !== null
     if (d.phase === "day") {
       const temp = d.temp
       const lv = temp <= 0 ? 4 : temp < 5 ? 3 : temp < 10 ? 2 : temp < 15 ? 1 : 0
@@ -1171,15 +1191,19 @@ const Core = (() => {
         }
         break
       case "inside": {
-        const p = clamp(st / 1.4, 0, 1)
+        // 入った人が入口の前に長く立つと、うしろで起きた激突が見えない。最初の一歩を大きく、1 秒足らずで横へ抜ける
+        const lane = v.id % 3
+        const p = clamp((st - lane * 0.1) / 0.95, 0, 1)
+        const e = 1 - (1 - p) * (1 - p)
         P.view = 1
         P.dir = 1
         P.ph = v.age * 10
         P.amp = 1
-        x = L.cx + v.x * L.FW + L.w * 0.78 * p * (0.35 + 0.65 * p)
-        y = L.gy + L.h * 0.035 + L.h * 0.05 * Math.min(1, p * 2.5)
-        H = L.HF * v.size * (1.1 + 0.1 * Math.min(1, p * 2.5))
+        x = L.cx + v.x * L.FW + L.w * 0.95 * e
+        y = L.gy + L.h * (0.035 + 0.012 * lane) + L.h * 0.05 * Math.min(1, p * 2.5)
+        H = L.HF * v.size * (1.1 + 0.1 * Math.min(1, p * 2.5)) * (1 - 0.04 * lane)
         if (v.jam) P.boxes = 0
+        if (impact) alpha = Math.min(alpha, 0.35)
         break
       }
     }
@@ -1446,6 +1470,12 @@ const Core = (() => {
     g.textAlign = "center"
     g.textBaseline = "middle"
     g.fillText(clockText(d), L.ckx + L.ckw / 2, ly + 1)
+    if (hudIn < 1 && d.phase === "attract") {
+      g.globalAlpha = 1 - hudIn
+      HG.draw.fitText(g, T.prep, L.cmx + L.cmw / 2, ly + 1, L.cmw - 10 * L.fs, 11.5 * L.fs, { weight: 800, family: "round" })
+      g.globalAlpha = 1
+      g.textAlign = "center"
+    }
     if (hudIn > 0) {
       g.globalAlpha = hudIn
       g.font = F(11 * L.fs, 800)
@@ -1677,15 +1707,16 @@ const Core = (() => {
     g.drawImage(leafA, cx - L.leaf - off + shx - 2, ly, L.leaf + 4, GH - 4)
     g.drawImage(leafB, cx + off + shx - 2, ly, L.leaf + 4, GH - 4)
     const glow = d.phase === "closing" ? clamp((closeT - 0.5) / 0.5, 0, 1) : 0
-    for (const p of d.extras) drawPrint(p, off, shx, 0.7 * clamp((d.now - p.born) / 0.5, 0, 1), 0)
+    for (const p of d.extras) drawPrint(p, off, shx, 0.7 * (p.dk === undefined ? 1 : p.dk) * clamp((d.now - p.born) / 0.5, 0, 1), 0)
     const np = d.prints.length
     for (let i = 0; i < np; i++) {
       const p = d.prints[i]
-      drawPrint(p, off, shx, 0.88 * Art.printFade(i, np) * clamp((d.now - p.born) / 0.5, 0, 1), 0)
+      drawPrint(p, off, shx, 0.88 * Art.printFade(i, np) * (p.dk === undefined ? 1 : p.dk) * clamp((d.now - p.born) / 0.5, 0, 1), 0)
     }
     for (const p of d.extras) {
       if (p.k !== "manager" || d.now - p.born < 0.7) continue
       tagPos(p, off, d.extras, 0)
+      if (PT.x < L.fx0 + 16 || PT.x > L.fx1 - 16) continue
       const k = backOut((d.now - p.born - 0.7) / 0.25)
       g.save()
       g.translate(PT.x + shx, PT.y - L.HF * 0.1)
@@ -1877,14 +1908,15 @@ const Core = (() => {
     hudPop = 0
     kouninT = -1
     stampOn = false
-    cap = capNext = null
+    const keep = cont && prev.begun
+    if (!keep) cap = capNext = null
     parts.length = 0
     boxesIn.length = 0
     pets.length = 0
     mgr.level = 0
     mgr.pop = 0
     mgr.sayT = 9
-    ween = 9
+    if (!keep) ween = 9
     ptr.key = false
     if (cont && prev.begun) {
       // 店長が入ってくるところから続ける

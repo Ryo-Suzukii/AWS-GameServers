@@ -120,6 +120,24 @@ def main():
         page.mouse.up()
         ok(page.evaluate("ev.map(e => e[0])") == ["down", "up"], "no second up")
         ok(page.evaluate("getComputedStyle(document.getElementById('stage')).touchAction") == "none", "touch-action")
+        # 2 本の指: 次の指が先に触れてから前の指を離しても、押しっぱなしのまま。最後の 1 本が離れたときにだけ「離した」になる
+        page.evaluate("ev.length = 0")
+        multi = page.evaluate(
+            """(() => { const el = document.getElementById('stage'); const fire = (type, id, x) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: 300, bubbles: true }))
+            fire('pointerdown', 11, 100); fire('pointerdown', 12, 250); const afterSecond = ev.map(e => e[0]).join()
+            fire('pointerup', 11, 100); const afterFirstUp = ev.map(e => e[0]).join()
+            fire('pointermove', 12, 260); fire('pointerup', 12, 260); fire('pointerup', 12, 260)
+            return [afterSecond, afterFirstUp, ev.map(e => e[0]).join()] })()"""
+        )
+        ok(multi == ["down,move", "down,move", "down,move,move,up"], multi)
+        # 取り消された指（pointercancel）も数からはずれる
+        page.evaluate("ev.length = 0")
+        cancel = page.evaluate(
+            """(() => { const el = document.getElementById('stage'); const fire = (type, id) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: 100, clientY: 300, bubbles: true }))
+            fire('pointerdown', 21); fire('pointerdown', 22); fire('pointercancel', 21); fire('pointercancel', 22); fire('pointerdown', 23); fire('pointerup', 23)
+            return ev.map(e => e[0]).join() })()"""
+        )
+        ok(cancel == "down,move,up,down,up", cancel)
         # update の中でループを止めたら、それ以上は進まない
         ok(
             page.evaluate("""(async () => { let n = 0; const l = HG.loop({ update() { n++; if (n === 3) l.stop() }, render() {} }); l.start();
@@ -251,6 +269,19 @@ def main():
             == ["a", "b"],
             "wrap newline",
         )
+        # 単語の途中では切らない（日本語はブラウザが単語の切れ目を知っている場合。韓国語は空白でだけ切る）
+        words = page.evaluate(
+            """(() => { const ctx = document.createElement('canvas').getContext('2d'); ctx.font = HG.draw.font(20); const out = {}
+            for (const w of [150, 180, 210, 240]) { out['ja' + w] = HG.draw.wrap(ctx, '店長がぶつかりました（始業前なので数えません）', w).join('|'); out['ko' + w] = HG.draw.wrap(ctx, '점장이 부딪혔습니다(개점 전이라 세지 않습니다)', w).join('|') }
+            return [typeof Intl.Segmenter === 'function', out] })()"""
+        )
+        for key, text in words[1].items():
+            source = "점장이 부딪혔습니다(개점 전이라 세지 않습니다)" if key.startswith("ko") else "店長がぶつかりました（始業前なので数えません）"
+            ok(text.replace("|", "").replace(" ", "") == source.replace(" ", ""), [key, text])
+            if key.startswith("ko"):
+                ok(all(bad not in text for bad in ("습|니", "이|라", "부|딪", "점|장", "않|습")), [key, text])
+            elif words[0]:
+                ok(all(bad not in text for bad in ("始|業", "店|長", "数|え", "ぶつか|り", "（|始")), [key, text])
         size = page.evaluate(
             "(() => { const ctx = document.createElement('canvas').getContext('2d'); return HG.draw.fitText(ctx, '伝説の定時退社伝説の定時退社', 0, 0, 120, 40) })()"
         )
@@ -420,6 +451,15 @@ def main():
         info = pg.evaluate("""(() => { const el = document.getElementById('ad'); HG.ads.mount(el); HG.ads.mount(el); HG.ads.mountAll();
             const f = el.querySelector('iframe'); return [el.hidden, el.querySelectorAll('iframe').length, f.getAttribute('src'), f.style.height] })()""")
         ok(info == [False, 1, "/ad/result.html", "100px"], info)
+        # 広告の枠は、タップなしではページ全体を移動させられない
+        sandbox = pg.evaluate("document.querySelector('#ad iframe').getAttribute('sandbox')").split()
+        ok(
+            "allow-top-navigation-by-user-activation" in sandbox
+            and "allow-top-navigation" not in sandbox
+            and "allow-scripts" in sandbox
+            and "allow-same-origin" in sandbox,
+            sandbox,
+        )
         pg.wait_for_function(
             "(() => { const f = document.querySelector('#ad iframe'); return f.contentDocument && f.contentDocument.getElementById('cx') && f.style.height === '250px' })()"
         )

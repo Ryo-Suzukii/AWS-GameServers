@@ -68,7 +68,7 @@ const Sim = (() => {
       holdTime: 0, openTime: 0, halfTime: 0, waited: 0,
       flags: {}, prints: [], extras: [], visitors: [], queue: o.attract ? [] : schedule(o.seed, !!o.first), qi: 0, nextId: 1,
       events: [], lastReal: -9, welcome: 0, pigeonStage: 0, slots: [0, 0, 0, 0], botRnd: HG.rng((o.seed ^ 0x5bd1e995) >>> 0),
-      begun: false, mgrGo: -1, queued: false, kounin: false, grpIn: -1,
+      begun: false, mgrGo: -1, queued: false, kounin: false, grpIn: -1, shield: false, carry: false,
     }
     if (from) {
       // 題名の場面から続けて始める: ドアと、外にいる店長たちを引き継ぐ
@@ -84,10 +84,9 @@ const Sim = (() => {
       d.mgrGo = from.mgrGo
       d.begun = true
       d.nextId = from.nextId
-      if (d.held) {
-        d.presses = 1
-        d.firstOpen = true
-      }
+      // 店長を入れるための長押しは、開店前の出来事。指を離すまでは、その日の「押した回数」「押した時間」に入れない
+      d.carry = d.held
+      d.shield = d.held
     }
     if (o.attract) {
       const v = spawn(d, { kind: "manager", a: 0, b: 0, x0: -0.1, xc: -0.36, dir: 1, dur: 1.6, appear: 0, at: 1.6 })
@@ -134,7 +133,10 @@ const Sim = (() => {
     } else if (k === "mirror") {
       v.z0 = 0.1
       v.z1 = 0.93
-      v.x1 = 0.16 * e.dir
+      // ガラスの前で待っている人（おばあちゃん、子ども）とは反対側に立つ
+      const taken = d.visitors.filter((o) => o.kind === "granny" || o.kind === "kid").map((o) => (o.state === "approach" ? o.x1 : o.x))
+      const spots = [0.16 * e.dir, -0.16 * e.dir, 0.5 * e.dir, -0.5 * e.dir]
+      v.x1 = spots.find((x) => taken.every((t) => Math.abs(t - x) >= 0.28)) ?? spots[0]
       v.ease = 1
     } else if (k === "granny") {
       v.z1 = 0.9
@@ -173,8 +175,11 @@ const Sim = (() => {
 
   function takeSlot(d, v) {
     const order = v.x <= 0 ? [0, 1, 2, 3] : [1, 0, 3, 2]
-    let pick = order[0]
+    // メニューの前に人がいる間は、そのすぐ横（右の手前）は使わない
+    const atBoard = d.visitors.some((o) => o.kind === "reader" && (o.state === "toBoard" || o.state === "read" || o.state === "nod" || o.state === "tilt"))
+    let pick = atBoard ? order.find((i) => i !== 1) : order[0]
     for (const i of order) {
+      if (atBoard && i === 1) continue
       if (!d.slots[i]) {
         pick = i
         break
@@ -209,7 +214,8 @@ const Sim = (() => {
       }
     } else if (!v.counted) {
       v.counted = true
-      if (d.phase !== "attract") {
+      // 題名の場面で店長のうしろに並んだ人は、開店前からいた人なので、来店には数えない
+      if (d.phase !== "attract" && v.kind !== "queue") {
         d.entered++
         if (state === "squeeze" && !v.bonked) say(d, "cap.shoulder")
         else if (state === "jam") {
@@ -469,7 +475,12 @@ const Sim = (() => {
         d.lastReal = d.t
         v.z += (1 - v.z) * Math.min(1, dt * 8)
         v.x += (v.xt - v.x) * Math.min(1, dt * 9)
-        if (v.st >= 0.9) set(v, "inside")
+        if (v.st >= 0.9) {
+          if (k === "manager") {
+            emit(d, "mgr-in", v)
+            v.dead = true
+          } else set(v, "inside")
+        }
         break
       case "jam":
         d.lastReal = d.t
@@ -638,7 +649,7 @@ const Sim = (() => {
       const s = v.state
       if (s !== "through" && s !== "squeeze" && s !== "jam") continue
       if (v.protect) protect = true
-      else if (v.pinched || d.soft || d.phase !== "day") immune = true
+      else if (v.pinched || d.soft || d.shield || d.phase !== "day") immune = true
       else victim = v
     }
     if ((protect || immune) && d.W < 0.3) {
@@ -646,7 +657,11 @@ const Sim = (() => {
       d.W = Math.min(0.3, d.W + 3 * dt)
       return
     }
-    if (protect) return
+    if (protect) {
+      // 押していないのにドアが開いたままになる。この間に入ってきた人は、閉まりきるまで、はさんだことにしない
+      d.shield = true
+      return
+    }
     if (d.hang > 0) {
       d.hang -= dt
       return
@@ -665,7 +680,10 @@ const Sim = (() => {
       return
     }
     if (immune && nw < 0.32) nw = Math.min(d.W, 0.32)
-    if (nw === 0) emit(d, "shut")
+    if (nw === 0) {
+      emit(d, "shut")
+      d.shield = false
+    }
     d.W = nw
   }
 
@@ -674,9 +692,11 @@ const Sim = (() => {
     if (on === d.held) return
     if (d.phase === "closing" && on) return
     d.held = on
+    if (!on) d.carry = false
     if (on) {
       d.pressAt = d.now
       d.soft = false
+      d.shield = false
       d.tapBoost = false
       d.hang = 0
       if (d.phase === "day") d.presses++
@@ -724,14 +744,15 @@ const Sim = (() => {
     if (d.phase === "day") {
       if (d.bot) setHeld(d, botWants(d))
       d.t += dt
-      if (d.held) d.holdTime += dt
+      if (d.held && !d.carry) d.holdTime += dt
       if (d.W >= 0.5) d.openTime += dt
       if (d.W >= 0.15 && d.W < 0.7) d.halfTime += dt
       // 室温: 開いているぶんだけ下がり、閉めきっていると少しずつ戻る
       if (d.W > 0) d.temp = Math.max(-2, d.temp - 0.6 * d.W * dt)
       else d.temp = Math.min(20, d.temp + 0.25 * dt)
       while (d.qi < d.queue.length && d.queue[d.qi].appear <= d.t) spawn(d, d.queue[d.qi++])
-      if (!d.kounin && d.t >= 44.6 && d.bonks >= 10) {
+      // 10 人ぶつかった日は、閉店の少し前に後任（本物の自動ドア）が届く。字幕を読む時間があるうちに出す
+      if (!d.kounin && d.t >= 42.2 && d.bonks >= 10) {
         d.kounin = true
         d.flags.kounin = 1
         say(d, "cap.kounin")
@@ -799,7 +820,7 @@ const Sim = (() => {
     if (r.temp <= 0) return "reitouko"
     if (r.bonks === 0 && r.pinches === 0 && r.gaveUp === 0 && r.temp >= 13) return "honmono"
     if (r.bonks <= 1 && r.pinches <= 1 && r.temp >= 10) return "hobo-jidou"
-    if (r.bonks <= 2 && r.temp >= 7.5) return "shudou"
+    if (r.bonks <= 2 && r.temp >= 10) return "shudou"
     if (r.bonks >= 4 && r.temp < 7.5) return "tatetsuke"
     if (3 * r.bonks >= 20 - r.temp) return r.bonks <= 3 ? "yaya-kabe" : r.bonks <= 6 ? "hobo-kabe" : "kabe-kaihei"
     return r.temp >= 7.5 ? "yaya-ana" : r.temp >= 3.5 ? "hobo-ana" : "reizouko"

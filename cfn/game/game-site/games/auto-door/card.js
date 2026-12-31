@@ -325,9 +325,9 @@ const Card = (() => {
     for (const p of prints) {
       const ph = HF * (p.s || 1)
       const tx = gx0 + gw * p.x + ph * 0.34 * (p.n % 2 ? 1 : -1)
-      const row = Art.tagRow(placed, (tx - gx0) / gw, 23 / gw, (p.n >> 1) % 4)
+      const row = Art.tagRow(placed, (tx - gx0) / gw, 23 / gw, (p.n >> 1) % 4, 4)
       placed.push([(tx - gx0) / gw, row])
-      Art.tag(g, tx, gy - ph * (0.12 + 0.11 * row), 23, p.n, 1)
+      Art.tag(g, tx, gy - ph * 0.6 + row * 50, 23, p.n, 1)
     }
     g.fillStyle = "rgba(255,255,255,0.92)"
     g.font = font(26, 800)
