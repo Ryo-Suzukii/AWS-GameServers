@@ -58,7 +58,8 @@
    GitHub の画面で直接書き換えてマージすれば、数分で反映される
 2. プロフィールか固定の投稿に、公式の URL は `games.hayaa.jp` だけだと書いておく（広まると、似た名前の偽サイトが出る）
 3. 翌日の夜に、告知の投稿を引用して、別の見せ場の動画を出す（例:「一度も開けないと、こうなります。」。
-   `https://games.hayaa.jp/games/auto-door?autostart=1&bot=never` を開くと、一度も開けない 1 日が自動で流れるので、それを録る）
+   `https://games.hayaa.jp/games/auto-door?autostart=1` を開いて何もさわらなければ、一度も開けない 1 日がそのまま流れるので、それを録る。
+   手元で作るなら `python3 tests/record_clip.py auto-door --seconds 50 --query "?autostart=1&seed=1&first=1" --crop 0,0,390,640 --out ~/auto-door-wall.mp4`）
 4. 直しや追加を出したら、そのつど投稿する（それがまた広がるきっかけになる）
 
 ## 5. 数字を見る

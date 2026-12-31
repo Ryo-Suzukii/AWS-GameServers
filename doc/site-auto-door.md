@@ -120,7 +120,7 @@ node tests/playtest.js auto-door --out /tmp/auto-door --seconds 20 --query "?aut
 ```sh
 cd cfn/game/game-site
 # カード用の画像（最初の激突の瞬間を使う）
-python3 tests/make_og.py auto-door --query "?autostart=1&bot=never&seed=1&first=1" --when "__debugState().bonks >= 1" --delay 300 \
+python3 tests/make_og.py auto-door --query "?autostart=1&bot=never&seed=1&first=1&season=none" --when "__debugState().bonks >= 1" --delay 300 \
     --clip 0,56,390,410 --pitch "押している間だけ、開きます。"
 # 告知用の動画（約 20 秒。操作の台本は tests/clips/auto-door.json）
 python3 tests/record_clip.py auto-door --actions tests/clips/auto-door.json --seconds 19.6 --query "?seed=1" --crop 0,0,390,640 --out /tmp/auto-door-clip.mp4
