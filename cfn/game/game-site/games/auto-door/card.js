@@ -447,7 +447,9 @@ const Card = (() => {
       w: Math.round(r.waited),
       g: r.gaveUp,
       c: r.pinches,
+      // 英語は、人数で言い方が変わる（1 person / 2 people、0 人のときは Nobody）
       people: lang === "en" ? (r.bonks === 1 ? "1 person" : `${r.bonks} people`) : r.bonks,
+      only: lang === "en" ? (r.bonks === 0 ? "Nobody" : r.bonks === 1 ? "Only 1 person" : `Only ${r.bonks} people`) : r.bonks,
       stamp: stampLabel(r, lang).replace(/\n(?=[（(])/g, s(lang, "stamp.joinParen")).replace(/\n/g, s(lang, "stamp.join")),
     }
   }
@@ -459,7 +461,11 @@ const Card = (() => {
     if (r.verdict === "kabe") return s(lang, "say.d", values)
     if (HOLE[r.verdict]) return s(lang, "say.e", values)
     if (r.verdict === "honmono") return s(lang, "say.c", values)
-    if (r.pigeons > 0 && PLAIN[r.verdict]) return s(lang, "say.b", values)
+    if (r.pigeons > 0 && PLAIN[r.verdict]) {
+      // 激突が 0 人のときは「0人ぶつかりました」とは言わず、「激突0人。」の形にする
+      if (r.bonks === 0) return s(lang, "say.base0", values) + s(lang, "say.sep") + s(lang, r.pigeons > 1 ? "say.x.pigeons" : "say.x.pigeon", values)
+      return s(lang, "say.b", values)
+    }
     return s(lang, r.bonks === 0 ? "say.a0" : "say.a", values)
   }
 
