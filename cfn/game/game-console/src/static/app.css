@@ -169,3 +169,23 @@ h3 { font-size: 14px; margin: 0 0 8px; }
 .requests { border: 1px solid var(--primary); margin-bottom: 12px; }
 .count-badge { margin-left: 8px; padding: 1px 9px; border-radius: 999px; background: var(--primary); color: var(--primary-text); font-size: 12px; font-weight: 700; }
 .row-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* アクセス（件数の棒グラフ） */
+.charts .wide { grid-column: 1 / -1; }
+.chart-group { display: contents; }
+.chart .bar-mark { fill: var(--series-1); }
+.chart .bar-mark.active { opacity: 0.7; }
+.chart-head select { max-width: 60%; }
+.chart-total { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-total small { font-size: 12px; font-weight: 400; color: var(--muted); margin-right: 6px; }
+
+/* リクエストの確認（管理者） */
+.audit-summary { margin: 0 0 12px; font-size: 14px; }
+.audit-summary strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.audit td { font-variant-numeric: tabular-nums; vertical-align: top; }
+.audit td.wrap { white-space: normal; overflow-wrap: anywhere; min-width: 180px; }
+.audit td.ua { white-space: normal; overflow-wrap: anywhere; min-width: 200px; max-width: 320px; color: var(--muted); font-size: 12px; }
+.audit .flag { color: var(--danger); font-weight: 700; margin-right: 4px; }
+.table.audit td:last-child { text-align: left; }
+.table-wrap.table-scroll { max-height: 360px; }
+.table-scroll thead th { position: sticky; top: 0; background: var(--surface); }

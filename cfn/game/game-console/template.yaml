@@ -89,7 +89,7 @@ Resources:
       Handler: app.handler
       CodeUri: src
       MemorySize: 512
-      Timeout: 20
+      Timeout: 29
       FunctionUrlConfig:
         # CloudFront（OAC）からの署名付きリクエストだけを受け付ける
         AuthType: AWS_IAM
@@ -101,6 +101,8 @@ Resources:
           TARGET_REGION: !Ref TargetRegion
           OAUTH_PARAMETER: !Sub /${EnvironmentName}/${AppName}/google-oauth
           LOG_GROUP_PREFIX: /game/
+          # game-dns が作る DNS の問い合わせログ（このスタックと同じ us-east-1 にある）
+          QUERY_LOG_GROUP: !Sub /aws/route53/${ZoneName}
           # ゲームサーバーが統計用のファイルを置くバケット（{name} はスタック名に置き換える）
           STATS_BUCKET_TEMPLATE: !Sub "{name}-stats-${AWS::AccountId}"
       Policies:
@@ -136,7 +138,20 @@ Resources:
               Action:
                 - logs:GetLogEvents
                 - logs:FilterLogEvents
+                - logs:StartQuery
               Resource: !Sub arn:${AWS::Partition}:logs:${TargetRegion}:${AWS::AccountId}:log-group:/game/${EnvironmentName}-*:*
+            # 「アクセス」のグラフ用: DNS の問い合わせログの集計と、CloudFront のリクエスト数
+            - Effect: Allow
+              Action: logs:StartQuery
+              Resource:
+                - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/route53/${ZoneName}:*
+                # この関数自身のログ（リクエストの記録を集計する）。関数名は <スタック名>-ConsoleFunction-<ランダム>
+                - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-ConsoleFunction-*:*
+            - Effect: Allow
+              Action:
+                - logs:GetQueryResults
+                - cloudfront:ListDistributions
+              Resource: "*"
             # ゲーム内の統計用（ゲームサーバーがコピーしたワールドファイルなど）
             - Effect: Allow
               Action: s3:ListBucket
@@ -151,7 +166,8 @@ Resources:
     DeletionPolicy: Delete
     Properties:
       LogGroupName: !Sub /aws/lambda/${ConsoleFunction}
-      RetentionInDays: 30
+      # リクエストの記録（不正なアクセスの確認用）もここに入るので、DNS の問い合わせログと同じ 90 日残す
+      RetentionInDays: 90
 
   # 関数 URL は CloudFront のこのディストリビューションからだけ呼べる
   ConsoleFunctionUrlPermission:
