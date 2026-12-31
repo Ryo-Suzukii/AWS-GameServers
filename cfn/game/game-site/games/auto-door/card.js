@@ -17,13 +17,12 @@ const Card = (() => {
 
   const font = (size, weight) => HG.draw.font(size, weight || 800, "round")
 
+  // 日付の書き方は言葉ごとに違うので、文言（card.date / card.week / card.months）で決める
   function dateText(r, lang) {
-    if (lang === "en" && r.ymd) {
-      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-      return `${months[r.ymd[1] - 1]} ${r.ymd[2]}, ${r.ymd[0]} (${days[r.ymd[3]]})`
-    }
-    return `${r.date}（${r.weekday}）`
+    if (!r.ymd) return `${r.date}（${r.weekday}）`
+    const [y, m, d, w] = r.ymd
+    const months = s(lang, "card.months").split(",")
+    return s(lang, "card.date", { y, m, d, w: s(lang, "card.week").split(",")[w] || "", mon: months[m - 1] || m })
   }
 
   function stampLabel(r, lang) {
@@ -393,7 +392,7 @@ const Card = (() => {
     if (r.pigeons) facts.push(s(lang, "card.pigeon", { n: r.pigeons }))
     g.fillStyle = INK
     g.textBaseline = "middle"
-    HG.draw.fitText(g, facts.join(lang === "ja" ? " ／ " : "  /  "), 56, 1128, 650, 30, { weight: 700, family: "round", min: 16 })
+    HG.draw.fitText(g, facts.join(s(lang, "card.sep")), 56, 1128, 650, 30, { weight: 700, family: "round", min: 16 })
 
     // お客様の声
     const [voice, by] = voiceText(r, lang)
@@ -414,7 +413,7 @@ const Card = (() => {
     g.textAlign = "left"
     g.fillText(tagText, -456, -43)
     g.fillStyle = INK
-    const quote = lang === "ja" ? `「${voice}」（${by}）` : `"${voice}" (${by})`
+    const quote = s(lang, "card.quote", { voice, by })
     HG.draw.fitText(g, quote, -456, 6, 916, 30, { weight: 700, family: "round", min: 16 })
     g.restore()
 
@@ -449,7 +448,7 @@ const Card = (() => {
       g: r.gaveUp,
       c: r.pinches,
       people: lang === "en" ? (r.bonks === 1 ? "1 person" : `${r.bonks} people`) : r.bonks,
-      stamp: stampLabel(r, lang).replace(/\n/g, lang === "ja" ? "" : " "),
+      stamp: stampLabel(r, lang).replace(/\n(?=[（(])/g, s(lang, "stamp.joinParen")).replace(/\n/g, s(lang, "stamp.join")),
     }
   }
 
