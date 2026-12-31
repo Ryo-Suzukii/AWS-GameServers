@@ -1791,8 +1791,11 @@ const Core = (() => {
       const shown = nPrints ? clamp(Math.floor((closeT - 1.0) / gap) + 1, 0, nPrints) : 0
       const cy = L.gb + (h - L.gb) * 0.36
       const k = backOut((closeT - 0.9) / 0.25)
+      // 人数が 2 けたのときは、数字が判定のスタンプに重ならないよう、けたの分だけ左へ寄せる
+      g.font = F(76 * fs, 900)
+      const wide = Math.max(0, g.measureText(String(nPrints)).width - g.measureText("0").width)
       g.save()
-      g.translate(cx - w * 0.17, cy)
+      g.translate(cx - w * 0.17 - wide, cy)
       g.scale(k, k)
       g.fillStyle = "#fffaf0"
       g.textBaseline = "middle"
