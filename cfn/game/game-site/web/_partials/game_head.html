@@ -10,9 +10,9 @@
 <meta property="og:title" content="{{game.title}}">
 <meta property="og:description" content="{{game.description}}">
 <meta property="og:url" content="{{game.url}}">
-{{#if game.thumbnail}}<meta property="og:image" content="{{game.url}}/{{game.thumbnail}}">
+{{#if game.thumbnail}}<meta property="og:image" content="{{game.url}}/{{game.thumbnail}}">{{/if}}{{#unless game.thumbnail}}<meta property="og:image" content="{{site.url}}/og.png">{{/unless}}
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">{{/if}}
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">

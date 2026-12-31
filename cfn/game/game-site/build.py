@@ -39,7 +39,11 @@ BLOCK_RE = re.compile(r"\{\{#(if|unless)\s+([A-Za-z0-9_.]+)\s*\}\}((?:(?!\{\{#(?
 LEFTOVER_RE = re.compile(r"\{\{[#/>]?\s*[A-Za-z0-9_. -]*\}?\}\}")
 STYLESHEET_RE = re.compile(r'<link\s+rel="stylesheet"\s+href="([^"]+)"\s*/?>')
 SCRIPT_RE = re.compile(r'<script\s+src="([^"]+)"\s*></script>')
+LOCAL_REF_RE = re.compile(r"""<(script)\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)|<(link)\b(?=[^>]*\bstylesheet\b)[^>]*\bhref\s*=\s*["']?([^"'\s>]+)""", re.IGNORECASE)
+URL_FRAGMENT_RE = re.compile(r"""url\(\s*["']?#""")
 GAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
+# URL の一部として特別な意味を持つ名前（assets は 1 年保持、s はシェア用ページ、t は計測用の画像）
+RESERVED_NAMES = {"assets", "s", "t"}
 
 
 class BuildError(Exception):
@@ -139,6 +143,13 @@ def inline_assets(text, base_dir, source):
         code = load(url).replace("</script", "<\\/script")
         return f"<script>\n{code}</script>"
 
+    # 下の 2 つの書き方に合わないローカルの参照は、埋め込まれず、公開先にもファイルが無い。気づけるように失敗にする
+    for tag in LOCAL_REF_RE.finditer(SCRIPT_RE.sub("", STYLESHEET_RE.sub("", text))):
+        url = tag.group(2) or tag.group(4)
+        if url and is_local(url):
+            raise BuildError(
+                f'{source}: {tag.group(0)[:80]} is not inlined; write it exactly as <script src="..."></script> or <link rel="stylesheet" href="...">'
+            )
     return SCRIPT_RE.sub(script, STYLESHEET_RE.sub(style, text))
 
 
@@ -149,7 +160,9 @@ def json_for_html(value):
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+    # Path.write_text の newline 引数は Python 3.10 からなので、open を使う
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
 
 
 def copy_tree(src, dst):
@@ -200,6 +213,9 @@ def load_ads(ads):
         google = f"google.com, {client.removeprefix('ca-')}, DIRECT, f08c47fec0942fa0"
         if google not in lines:
             lines.insert(0, google)
+    policy_url = ads.get("custom_policy_url") or ""
+    if policy_url and not policy_url.startswith("https://"):
+        raise BuildError("site.json: ads.custom_policy_url must start with https://")
     if provider == "custom" and not ads.get("custom_name"):
         raise BuildError("site.json: ads.custom_name (the ad service's name, shown in the privacy policy) is required when ads.provider is custom")
     return {
@@ -209,7 +225,7 @@ def load_ads(ads):
         "adsense_client": client,
         "adsense_slots": ads.get("adsense_slots") or {},
         "custom_name": ads.get("custom_name") or "" if provider == "custom" else "",
-        "custom_policy_url": ads.get("custom_policy_url") or "",
+        "custom_policy_url": policy_url,
         "custom_html": ads.get("custom_html") or {},
         "ads_txt": lines,
     }
@@ -221,7 +237,13 @@ def client_config(site, game=None):
     config = {
         "siteUrl": site["url"],
         "build": site["build"],
-        "ads": {k: ads[k] for k in ("provider", "adsense_client", "adsense_slots", "custom_html")},
+        "ads": {
+            "provider": ads["provider"],
+            "adsense_client": ads["adsense_client"],
+            "adsense_slots": ads["adsense_slots"],
+            # タグそのものは /ad/<placement>.html にある。ここには、どの枠に用意があるかだけを入れる
+            "custom_slots": sorted(ads["custom_html"]) if ads["provider"] == "custom" else [],
+        },
     }
     if game:
         share = game.get("share") or {}
@@ -266,8 +288,8 @@ def load_games(only=""):
         if only and game_id != only:
             continue
         game = read_json(path)
-        if not GAME_ID_RE.match(game_id):
-            raise BuildError(f"games/{game_id}: the directory name must be lowercase letters, digits and hyphens")
+        if not GAME_ID_RE.match(game_id) or game_id in RESERVED_NAMES:
+            raise BuildError(f"games/{game_id}: the directory name must be lowercase letters, digits and hyphens, and not one of {sorted(RESERVED_NAMES)}")
         for key in ("title", "description"):
             if not game.get(key):
                 raise BuildError(f"games/{game_id}/game.json: {key} is required")
@@ -313,7 +335,7 @@ def build_share_pages(game, site, out_dir):
     pages = share.get("pages") or []
     for page in pages:
         code = str(page["code"])
-        if not re.match(r"^[A-Za-z0-9_-]{1,32}$", code):
+        if not re.match(r"^[A-Za-z0-9_-]{1,32}$", code) or code in RESERVED_NAMES:
             raise BuildError(f"games/{game['id']}: bad share code {code!r}")
         image = page["image"]
         if not (out_dir / image).is_file():
@@ -343,6 +365,10 @@ def build_game(game, site, dist):
     src = ROOT / "games" / game["id"]
     out_dir = dist / "games" / game["id"]
     copy_tree(src / "static", out_dir)
+    # サムネイルは X のカードと一覧に出る画像。名前を間違えると、画像の無いカードが X に 1 週間ほど残ってしまう
+    thumbnail = game.get("thumbnail") or ""
+    if thumbnail and (not re.match(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$", thumbnail) or ".." in thumbnail or not (out_dir / thumbnail).is_file()):
+        raise BuildError(f"games/{game['id']}/game.json: thumbnail {thumbnail!r} does not exist under static/")
 
     values = {
         "site": site,
@@ -356,10 +382,18 @@ def build_game(game, site, dist):
         raise BuildError(f"games/{game['id']}/index.html is required")
     for page in pages:
         source = f"games/{game['id']}/{page.name}"
-        text = render(page.read_text(encoding="utf-8"), values, source)
+        # 補足ページの名前は URL の一部になる（点があると拡張子とみなされて開けない。assets などは別の意味を持つ）
+        if page.name != "index.html" and (not GAME_ID_RE.match(page.stem) or page.stem in RESERVED_NAMES):
+            raise BuildError(f"{source}: page names must be lowercase letters, digits and hyphens, and not one of {sorted(RESERVED_NAMES)}")
+        text = inline_assets(render(page.read_text(encoding="utf-8"), values, source), src, source)
+        # <base href> のあるページでは、SVG や CSS の url(#id)（同じページの中の参照）が、ブラウザによっては別のページへの参照とみなされて効かない
+        if "<base " in text and URL_FRAGMENT_RE.search(re.sub(r"<script\b.*?</script>", "", text, flags=re.DOTALL)):
+            raise BuildError(
+                f"{source}: url(#...) is unreliable on a page with <base href>; draw it another way (canvas, CSS gradients, or build the SVG without references)"
+            )
         # index.html はゲーム本体、ほかは /games/<id>/<名前> の補足ページになる
         target = out_dir / "index.html" if page.name == "index.html" else out_dir / page.stem / "index.html"
-        write(target, inline_assets(text, src, source))
+        write(target, text)
 
     for event in game_events(game):
         path = out_dir / "t" / f"{event}.gif"
@@ -401,12 +435,47 @@ def build_site_pages(site, games, dist):
         write(dist / "games" / "index.html", (dist / "index.html").read_text(encoding="utf-8"))
 
 
+AD_PAGE = """<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ad</title>
+<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent;text-align:center}#ad{display:inline-block;max-width:100%;vertical-align:top}</style>
+</head>
+<body>
+<div id="ad">
+{{{tag}}}
+</div>
+</body>
+</html>
+"""
+
+
+def build_ad_pages(site, dist):
+    """その他の広告サービスのタグを、枠ごとの小さなページにする。ゲームのページは、これを iframe で表示する。
+
+    タグをゲームのページにあとから差し込むと、タグの中の document.write がページ全体を消してしまったり、
+    読み込む順番が変わって動かなかったりする。タグだけのページにしておけば、ふつうのページに貼ったのと同じように動く。
+    """
+    ads = site["ads"]
+    if ads["provider"] != "custom":
+        return
+    for placement, tag in ads["custom_html"].items():
+        if not re.match(r"^[a-z][a-z0-9-]{0,23}$", placement):
+            raise BuildError(f"site.json: bad ad placement name {placement!r}")
+        write(dist / "ad" / f"{placement}.html", AD_PAGE.replace("{{{tag}}}", str(tag)))
+
+
 def build_meta_files(site, games, dist):
     # 検索エンジンに知らせるページ: トップ、ゲーム、補足ページ（シェア用ページと /games の一覧の写しは含めない）
     urls = [site["url"] + "/"]
     for page in sorted(dist.rglob("index.html")):
         parts = page.parent.relative_to(dist).parts
         if not parts or parts == ("games",) or (len(parts) > 2 and parts[0] == "games" and parts[2] == "s"):
+            continue
+        if parts[0] == "ad":
             continue
         urls.append(f"{site['url']}/{'/'.join(parts)}")
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")  # noqa: UP017
@@ -427,17 +496,47 @@ def check_output(dist):
             raise BuildError(f"{path.relative_to(dist)}: unresolved placeholder {left.group(0)}")
 
 
+DIST_MARKER = ".hg-dist"
+
+
+def check_sources():
+    """ソースにシンボリックリンクがあれば止める（リンク先のファイル、たとえば認証情報が公開されてしまうのを防ぐ）。"""
+    for name in ("games", "web", "kit"):
+        for path in (ROOT / name).rglob("*"):
+            if path.is_symlink():
+                raise BuildError(f"{path.relative_to(ROOT)}: symbolic links are not allowed in the site sources")
+
+
+def prepare_dist(dist):
+    """出力先を空にする。ビルドの出力ではなさそうなディレクトリは消さない。"""
+    # サイトのソースそのものや、その親、ソースの中は出力先にしない
+    sources = [ROOT / name for name in ("games", "web", "kit", "cfn_params")]
+    if dist == ROOT or dist in ROOT.parents or any(dist == src or src in dist.parents for src in sources):
+        raise BuildError(f"refusing to use {dist} as the output directory")
+    if dist.exists():
+        if not dist.is_dir():
+            raise BuildError(f"{dist} is not a directory")
+        # 前のビルドの出力は、作りかけの目印か、最後に書く sitemap.xml と robots.txt で見分ける
+        looks_built = (dist / DIST_MARKER).is_file() or ((dist / "sitemap.xml").is_file() and (dist / "robots.txt").is_file())
+        if any(dist.iterdir()) and not looks_built:
+            raise BuildError(f"refusing to delete {dist}: it is not a previous build output")
+        shutil.rmtree(dist)
+    dist.mkdir(parents=True)
+    write(dist / DIST_MARKER, "")
+
+
 def build(dist, domain, only=""):
+    check_sources()
     site = load_site(domain)
     games = load_games(only)
     if only and not games:
         raise BuildError(f"games/{only}/game.json does not exist")
-    if dist.exists():
-        shutil.rmtree(dist)
-    dist.mkdir(parents=True)
+    prepare_dist(dist)
     share_pages = sum(build_game(game, site, dist) for game in games)
     build_site_pages(site, games, dist)
+    build_ad_pages(site, dist)
     build_meta_files(site, games, dist)
+    (dist / DIST_MARKER).unlink()
     check_output(dist)
     if not (dist / "index.html").is_file() or not (dist / "404.html").is_file():
         raise BuildError("web/index.html and web/404.html are required")

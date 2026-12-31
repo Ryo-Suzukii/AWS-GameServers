@@ -66,15 +66,23 @@ jobs:
         run: ./deploy.sh "$DEPLOY_ENVIRONMENT"
 
       - name: Deploy game-dns
+        id: dns
         working-directory: cfn/game/game-dns
         run: ./deploy.sh "$DEPLOY_ENVIRONMENT"
 
+      # ブラウザゲームのサイト。game-dns だけに依存するので、ゲームサーバーとは別のステップにして、
+      # 片方の失敗でもう片方のデプロイが止まらないようにする
+      - name: Deploy game-site
+        working-directory: cfn/game/game-site
+        run: ./deploy.sh "$DEPLOY_ENVIRONMENT"
+
       - name: Deploy game servers
+        if: ${{ !cancelled() && steps.dns.outcome == 'success' }}
         run: |
           for dir in cfn/game/game-*/; do
             name=$(basename "$dir")
             case "$name" in
-              game-network | game-dns) continue ;;
+              game-network | game-dns | game-site) continue ;;
             esac
             echo "::group::$name"
             (cd "$dir" && ./deploy.sh "$DEPLOY_ENVIRONMENT")

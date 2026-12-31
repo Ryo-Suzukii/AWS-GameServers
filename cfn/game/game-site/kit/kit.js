@@ -488,26 +488,33 @@ const HG = (() => {
   // ---------------------------------------------------------------------------
   const sent = new Map()
   function track(event) {
-    const events = (config.game && config.game.events) || []
-    if (!events.includes(event)) return
-    // 同じ画面で連打されても数えすぎないよう、1 ページにつき各イベント 50 回までにする
-    const count = (sent.get(event) || 0) + 1
-    sent.set(event, count)
-    if (count > 50) return
-    const ref = params.get("ref")
-    const query = `v=${encodeURIComponent(config.build || "")}${ref ? `&ref=${encodeURIComponent(ref.slice(0, 24))}` : ""}&r=${Math.random().toString(36).slice(2, 10)}`
-    const url = `${config.gamePath}/t/${event}.gif?${query}`
-    // 直後に別のページへ移っても届くよう、keepalive を付ける（使えないブラウザでは画像として読む）
+    // 数えるのに失敗しても、ゲームは止めない
     try {
-      fetch(url, { keepalive: true, cache: "no-store" }).catch(() => {})
+      const events = (config.game && config.game.events) || []
+      if (!events.includes(event)) return
+      // 同じ画面で連打されても数えすぎないよう、1 ページにつき各イベント 50 回までにする
+      const count = (sent.get(event) || 0) + 1
+      sent.set(event, count)
+      if (count > 50) return
+      // ref はどこから来たかの目印。英数字と - _ だけを残す（絵文字の途中で切ると URL にできず、例外になる）
+      const ref = (params.get("ref") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24)
+      const query = `v=${encodeURIComponent(config.build || "")}${ref ? `&ref=${ref}` : ""}&r=${Math.random().toString(36).slice(2, 10)}`
+      const url = `${config.gamePath}/t/${event}.gif?${query}`
+      // 直後に別のページへ移っても届くよう、keepalive を付ける（使えないブラウザでは画像として読む）
+      try {
+        fetch(url, { keepalive: true, cache: "no-store" }).catch(() => {})
+      } catch {
+        new Image().src = url
+      }
     } catch {
-      new Image().src = url
+      // 数えられなくてもよい
     }
   }
 
   // ---------------------------------------------------------------------------
   // シェア
   // ---------------------------------------------------------------------------
+  const warned = new Set()
   const share = {
     // X の投稿画面を開く URL。画像は付けられないので、絵は url のページのカード（OGP）か、引用した投稿で見せる。
     // ハッシュタグは text の中に書くこと（X のアプリがこのリンクを受け取ると text と url しか読まない）
@@ -531,9 +538,16 @@ const HG = (() => {
       if (env.inApp) a.removeAttribute("target")
       else a.target = "_blank"
     },
-    // 結果ごとのシェア用ページ（/games/<game>/s/<code>）の URL。code が無ければゲームの URL
+    // 結果ごとのシェア用ページ（/games/<game>/s/<code>）の URL。code が無いか、game.json に無い code ならゲームの URL
+    // （用意していないページの URL を投稿すると、開いた人には 404 が出てしまう）
     pageUrl(code, extra) {
-      const url = new URL(code ? `${config.gameUrl}/s/${code}` : config.gameUrl)
+      const codes = (config.game && config.game.shareCodes) || []
+      const known = !!code && codes.includes(String(code))
+      if (code && !known && !warned.has(code)) {
+        warned.add(code)
+        console.warn(`share page "${code}" is not listed in game.json (share.pages); using the game URL`)
+      }
+      const url = new URL(known ? `${config.gameUrl}/s/${code}` : config.gameUrl)
       for (const [k, v] of Object.entries(extra || {})) url.searchParams.set(k, v)
       return url.toString()
     },
@@ -700,17 +714,40 @@ const HG = (() => {
       doc.head.appendChild(s)
     }
 
-    // ほかの広告会社のタグ（管理画面でもらう HTML）をそのまま差し込む。script は作り直さないと動かない
-    const injectHtml = (el, htmlText) => {
-      const template = doc.createElement("template")
-      template.innerHTML = htmlText
-      for (const old of template.content.querySelectorAll("script")) {
-        const script = doc.createElement("script")
-        for (const attr of old.attributes) script.setAttribute(attr.name, attr.value)
-        script.textContent = old.textContent
-        old.replaceWith(script)
+    // ほかの広告サービスのタグ（管理画面でもらう HTML）は、ゲームのページには入れず、
+    // タグだけを置いた小さなページ（ビルドが作る /ad/<placement>.html）を iframe で表示する。
+    // ゲームのページに直接入れると、タグの中の document.write が画面全体を消してしまうことがある
+    const AD_CHECKS = [300, 1000, 2000, 4000, 7000]
+    const mountFrame = (el, placement) => {
+      const size = /^(\d+)x(\d+)$/.exec(el.dataset.size || "")
+      const frame = doc.createElement("iframe")
+      frame.src = `/ad/${placement}.html`
+      frame.title = "ad"
+      frame.setAttribute("scrolling", "no")
+      frame.style.cssText = `display:block;width:100%;height:${size ? size[2] : 100}px;border:0`
+      // 広告の大きさに枠の高さを合わせる。10 秒たっても何も表示されなければ（広告が無い、通信が遮断されている）枠ごと消す
+      const inner = () => {
+        try {
+          const box = frame.contentDocument && frame.contentDocument.getElementById("ad")
+          return box ? Math.ceil(box.getBoundingClientRect().height) : -1
+        } catch {
+          return -1
+        }
       }
-      el.appendChild(template.content)
+      const fit = () => {
+        const h = inner()
+        if (h >= 10) frame.style.height = `${h}px`
+      }
+      frame.addEventListener("load", () => {
+        fit()
+        for (const ms of AD_CHECKS) setTimeout(fit, ms)
+        setTimeout(() => {
+          const h = inner()
+          if (h >= 10) frame.style.height = `${h}px`
+          else if (h >= 0) el.hidden = true
+        }, 10000)
+      })
+      el.appendChild(frame)
     }
 
     // 広告が入らなかった枠は消す（AdSense は埋まらなかった枠に data-ad-status="unfilled" を付ける）
@@ -755,10 +792,10 @@ const HG = (() => {
           el.appendChild(ins)
           hideIfUnfilled(el, ins)
           ;(window.adsbygoogle = window.adsbygoogle || []).push({})
-        } else if (provider === "custom" && cfg.custom_html && cfg.custom_html[placement]) {
+        } else if (provider === "custom" && (cfg.custom_slots || []).includes(placement)) {
           el.dataset.mounted = "1"
           el.hidden = false
-          injectHtml(el, cfg.custom_html[placement])
+          mountFrame(el, placement)
         } else {
           el.hidden = true
         }
@@ -768,6 +805,27 @@ const HG = (() => {
       },
     }
   })()
+
+  // ---------------------------------------------------------------------------
+  // ページ内のリンク（<a href="#id">）
+  //   ゲームのページは /games/<id> で開かれるが、相対パスのために <base href="/games/<id>/"> を付けている。
+  //   そのままだと href="#id" が別の URL とみなされ、ページが読み直されて遊んでいる途中の状態が消えるので、
+  //   ここで受け取って、その場所まで動かすだけにする
+  // ---------------------------------------------------------------------------
+  doc.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null
+    const href = a ? a.getAttribute("href") : ""
+    if (!href || href[0] !== "#") return
+    e.preventDefault()
+    let target = null
+    try {
+      target = href.length > 1 ? doc.getElementById(decodeURIComponent(href.slice(1))) : null
+    } catch {
+      target = null
+    }
+    if (target) target.scrollIntoView({ behavior: env.reducedMotion ? "auto" : "smooth", block: "start" })
+    else if (href === "#") window.scrollTo(0, 0)
+  })
 
   return { config, env, store, i18n, viewport, fitCanvas, input, loop, hash, rng, day, sfx, buzz, track, share, draw, ads }
 })()

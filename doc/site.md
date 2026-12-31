@@ -87,11 +87,15 @@ python3 -m http.server -d dist 8000    # http://localhost:8000/games/<game>/ を
 
 ```sh
 cd cfn/game/game-site
-./deploy.sh dev
+./deploy.sh dev   # 環境名は、GitHub Actions が使っているもの（リポジトリの Variables の DEPLOY_ENVIRONMENT）に合わせる
 ```
 
 `deploy.sh` は、ビルド → スタックのデプロイ → S3 への同期 → CloudFront のキャッシュ消去の順に行う。
 ビルドやスタックのデプロイに失敗したら、ファイルはアップロードしない。
+
+- サイトのホスト名は `cfn_params/param_common.json` の `DomainName` で決まる。同じホスト名を 2 つの CloudFront に付けることは
+  できないので、別の環境名でもう 1 つ作る場合は、その環境の `param_<環境名>.json` で `DomainName` を変えること
+- GitHub Actions では、ゲームサーバーとは別のステップでデプロイする（片方が失敗しても、もう片方は止まらない）
 
 - 初回は、証明書の発行と CloudFront の作成に 10 分ほどかかる
 - `game-dns` のスタック（`games.hayaa.jp` のホストゾーン）が先に必要
@@ -196,13 +200,14 @@ URL に付けられる指定（確認用）: `?lang=en`（言葉）、`?seed=123
 
 ## ゲームを追加する
 
-1. `cfn/game/game-site/games/<game>/` を作る（`<game>` は英小文字・数字・ハイフン。これが URL になる）
+1. `cfn/game/game-site/games/<game>/` を作る（`<game>` は英小文字・数字・ハイフン。これが URL になる。
+   `assets`・`s`・`t` は別の意味を持つので使えない。補足ページ `<page>.html` の名前も同じ決まり）
 2. `game.json` を書く
 
     | キー | 内容 |
     | --- | --- |
     | `title` / `description` | 名前と説明（一覧、検索結果、X のカードに出る） |
-    | `thumbnail` | 一覧と X のカードに使う画像（1200x630）。`static/` からの相対パス |
+    | `thumbnail` | 一覧と X のカードに使う画像（1200x630）。`static/` からの相対パス。ファイルが無いとビルドが失敗する。省略すると、カードにはサイト共通の画像が出る |
     | `order` | 一覧での並び順（小さいほど上。省略すると 100） |
     | `langs` | 対応する言葉（例 `["ja", "en", "zh"]`。先頭が既定） |
     | `events` | 回数を数える出来事の名前。shell を使うなら `["start", "end", "retry", "share-x", "share-image", "share-copy", "share-save"]` |
@@ -212,6 +217,11 @@ URL に付けられる指定（確認用）: `?lang=en`（言葉）、`?seed=123
 
 3. `index.html`（と CSS / JS）を書く。上の「共通部品」の形にすると、`{{> game_head}}` が題名や X のカード用のタグを入れ、
    `shell.js` が結果の画面とシェアのボタンを受け持つ
+    - CSS と JS は、`<link rel="stylesheet" href="…">` と `<script src="…"></script>` の形で書く（この形のものが HTML に埋め込まれる。
+      属性の順番を変えたり `defer` を付けたりすると埋め込まれないので、ビルドが失敗する）
+    - シンボリックリンクは置けない（リンク先のファイルが公開されてしまうのを防ぐため、ビルドが失敗する）
+    - ページは `/games/<game>` で開かれ、相対パスのために `<base href="/games/<game>/">` が付く。`<a href="#id">` は `kit.js` が
+      ページ内の移動として扱う。インライン SVG の `url(#id)`（グラデーションや切り抜き）は、古いブラウザで効かないことがあるので使わない
 4. `python3 build.py` で確かめ、`main` にマージする
 
 ### シェアのしくみ
@@ -221,7 +231,7 @@ URL に付けられる指定（確認用）: `?lang=en`（言葉）、`?seed=123
 
 | 載せる URL | 投稿の見え方 | 設定 |
 | --- | --- | --- |
-| ゲームの URL（既定） | ゲームのカード（`thumbnail` の画像）が出る | 何もしない |
+| ゲームの URL（既定） | ゲームのカード（`thumbnail` の画像）が出る | 何もしない（`card.code()` が返す code のページが `share.pages` に無いときも、これになる） |
 | 告知の投稿の URL | 告知の投稿（動画つき）の引用になる。遊んだ人の投稿がすべて告知の投稿に集まる | 告知したあとで `share.quote_url` を設定してマージする |
 | 結果ごとのシェア用ページ | 結果ごとに違うカードが出る | `share.pages` に画像を用意する |
 
@@ -240,11 +250,11 @@ URL に付けられる指定（確認用）: `?lang=en`（言葉）、`?seed=123
 
 | キー | 内容 |
 | --- | --- |
-| `provider` | `none`（出さない） / `adsense`（Google AdSense） / `custom`（ほかの広告サービスのタグをそのまま入れる） |
+| `provider` | `none`（出さない） / `adsense`（Google AdSense） / `custom`（ほかの広告サービスのタグを使う） |
 | `adsense_client` | AdSense のパブリッシャー ID（`ca-pub-…`）。設定すると、全ページに審査用のタグ（`google-adsense-account`）と `/ads.txt` を出す。`provider` が `none` のままでもよい（審査中はこの状態にする） |
 | `adsense_slots` | 広告ユニットの ID。`{"page": "…", "title": "…", "result": "…"}`（置き場所ごと） |
 | `custom_name` / `custom_policy_url` | `custom` のときの広告サービスの名前と、説明ページの URL（プライバシーポリシーに載る） |
-| `custom_html` | `custom` のときのタグ。`{"page": "<管理画面でもらった HTML>", …}` |
+| `custom_html` | `custom` のときのタグ。`{"result": "<管理画面でもらった HTML>", …}`（置き場所ごと） |
 | `ads_txt` | `/ads.txt` に足す行（AdSense の行は `adsense_client` から自動で入る） |
 
 広告の置き場所は、ページの中の `<div class="hg-ad" data-placement="…">` で決まる。
@@ -254,6 +264,14 @@ URL に付けられる指定（確認用）: `?lang=en`（言葉）、`?seed=123
 | `page` | 一覧や説明のページ |
 | `title` | ゲームを始める前の画面 |
 | `result` | ゲームの結果の画面 |
+
+`custom` のタグは、ゲームのページには直接入れない。ビルドが、タグだけを置いた小さなページ（`/ad/<placement>.html`）を作り、
+ゲームのページはそれを枠（iframe）の中に表示する。こうすると、タグがふつうのページに貼られたときと同じように動き、
+タグの中の `document.write` がゲームの画面を消してしまうことが無い。枠の高さは広告の大きさに合わせて変わり、
+10 秒たっても何も表示されなければ枠ごと消える。
+
+- タグは、このサイトの権限で動く（どのサイトに貼っても同じ）。信頼できる広告サービスのタグだけを入れること
+- 初めて有効にしたときは、実際のスマホで、結果の画面に広告が表示されることを確かめること（こちらでは実際のタグを試せていない）
 
 決まりごと（広告のアカウントを守るため）:
 
@@ -317,6 +335,7 @@ cd cfn/root/root-apex-redirect
 | CloudFront | 毎月 1 TB の転送と 1,000 万リクエストまで無料。超えた分は日本向けで 1 GB あたり 0.114 ドル、1 万リクエストあたり 0.012 ドル |
 | S3 | 数 MB しか置かないので、ほぼ 0 |
 | 証明書（ACM）、Route 53 のレコード | 追加の料金なし（ホストゾーンは `game-dns` のものを使う） |
+| DNS の問い合わせ（`game-dns`） | サイトのホスト名は `game-dns` のゾーンにあるので、サイトへのアクセスが増えると、問い合わせの記録（CloudWatch Logs）と、ゲームサーバー起動用の Lambda の呼び出し、Route 53 の問い合わせ料金（CloudFront 向けの A / AAAA 以外）も増える。目安は 100 万回の問い合わせで 0.5 ドルほど（問い合わせの数は、遊んだ人数ではなく、DNS サーバーの数と時間で決まる）。定額プランの対象外 |
 
 - ゲーム 1 回の読み込みが 100 KB・3 リクエスト程度なら、月 300 万回遊ばれても無料の範囲に収まる
 - 従量課金には上限が無い。大きく広まった（または攻撃を受けた）ときに請求を固定したい場合は、CloudFront の定額プランに切り替える

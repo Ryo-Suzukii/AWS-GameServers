@@ -195,13 +195,14 @@ HG.shell = (game) => {
     if (screen !== "play") return
     last = result
     variant = 0
-    HG.track("end")
     try {
-      sessionStorage.setItem(storeKey, JSON.stringify(result))
+      // どのビルドで出た結果かも残す（デプロイで結果の形が変わったあとに、古い結果を読み込まないため）
+      sessionStorage.setItem(storeKey, JSON.stringify({ b: HG.config.build, r: result }))
     } catch {
       // 保存できなくてもよい
     }
     showResult(true)
+    HG.track("end")
   }
 
   const start = () => {
@@ -215,8 +216,8 @@ HG.shell = (game) => {
     el.stage.hidden = false
     doc.body.classList.add("hg-playing")
     window.scrollTo(0, 0)
-    HG.track(first ? "start" : "retry")
     core.start({ seed, run })
+    HG.track(first ? "start" : "retry")
   }
 
   // ---- 操作 ----
@@ -296,13 +297,29 @@ HG.shell = (game) => {
   if (navigation && navigation.type === "back_forward") {
     try {
       const saved = JSON.parse(sessionStorage.getItem(storeKey))
-      if (saved) {
-        last = saved
+      // 同じビルドで出た結果だけを戻す（結果の形が変わっていると、文や画像が作れないことがある）
+      if (saved && saved.b === HG.config.build && saved.r && typeof saved.r === "object") {
+        last = saved.r
         run = 1
+        // 文と画像が作れることを確かめてから、画面を切り替える
+        card.sentence(last, HG.i18n.lang, 0)
+        card.render(last, { lang: HG.i18n.lang })
         showResult(false)
       }
     } catch {
-      // 読めなければ題名の画面のままにする
+      // 戻せなければ、題名の画面からやり直す
+      last = null
+      run = 0
+      screen = "title"
+      blob = null
+      el.result.hidden = true
+      el.stage.hidden = false
+      doc.body.classList.remove("hg-playing")
+      try {
+        sessionStorage.removeItem(storeKey)
+      } catch {
+        // 消せなくてもよい
+      }
     }
   }
   if (screen === "title" && params.get("autostart") === "1") start()

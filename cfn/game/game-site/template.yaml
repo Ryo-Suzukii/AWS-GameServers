@@ -90,7 +90,8 @@ Resources:
   SiteBucket:
     Type: AWS::S3::Bucket
     UpdateReplacePolicy: Retain
-    DeletionPolicy: Retain
+    # 作成に失敗してロールバックしたときだけは消す（名前が固定なので、残ると次のデプロイが「すでに存在する」で失敗する）
+    DeletionPolicy: RetainExceptOnCreate
     Properties:
       BucketName: !Sub ${EnvironmentName}-${AppName}-${AWS::AccountId}
       PublicAccessBlockConfiguration:
@@ -128,6 +129,7 @@ Resources:
         SigningProtocol: sigv4
 
   # /games/<game> のように index.html を省いた URL を、S3 上のファイルに対応させる
+  # （関数のコードは、念のため ASCII の文字だけで書いている）
   IndexRewriteFunction:
     Type: AWS::CloudFront::Function
     Properties:
@@ -141,10 +143,10 @@ Resources:
             var request = event.request;
             var uri = request.uri;
             if (uri.endsWith('/')) {
-                // /games/<game>/ → /games/<game>/index.html
+                // /games/<game>/ -> /games/<game>/index.html
                 request.uri = uri + 'index.html';
             } else if (uri.lastIndexOf('.') < uri.lastIndexOf('/')) {
-                // 最後の区切りに拡張子が無い: /games/<game> → /games/<game>/index.html
+                // no extension after the last slash: /games/<game> -> /games/<game>/index.html
                 request.uri = uri + '/index.html';
             }
             return request;
