@@ -52,16 +52,20 @@ html:lang(en) .hg-title-pitch {
   line-height: 1.35;
 }
 
-/* 題名の下の小さなリンク（下に続く「あそびかた」へ。題名の画面は指でスクロールできないため） */
+/* 「あそびかた」へのリンク。題名の画面は指でスクロールできないので、下に続く説明へ行く道を、画面の左下（カウンターの手前）に置く */
 .door-how {
-  display: inline-block;
-  margin-top: 2px;
-  padding: 6px 10px 6px 0;
-  color: var(--g-sub);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  align-self: flex-start;
+  margin-top: auto;
+  margin-bottom: calc(var(--hg-bottom) + 12px);
+  padding: 7px 14px;
+  border: 2px solid var(--g-ink);
+  border-radius: 999px;
+  background: var(--g-card);
+  color: var(--g-ink);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-decoration: none;
 }
 
 .hg-tool,
