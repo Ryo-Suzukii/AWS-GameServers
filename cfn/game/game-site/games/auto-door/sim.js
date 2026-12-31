@@ -432,7 +432,8 @@ const Sim = (() => {
             emit(d, "begin", v)
           }
         } else if (k === "queue") {
-          if (d.mgrGo >= 0 && d.now - d.mgrGo > 0.5 + 0.4 * v.group) startLate(d, v)
+          // 並んでいた人は、店長に続いてすぐ入る（長く開いたままにすると、その日の最初の客が、押していないのに入ってしまう）
+          if (d.mgrGo >= 0 && d.now - d.mgrGo > 0.25 + 0.2 * v.group) startLate(d, v)
         } else {
           d.lastReal = d.t
           if (d.W >= 0.5) v.saw = true
@@ -817,10 +818,11 @@ const Sim = (() => {
   }
 
   function verdict(r) {
-    // 「穴」は、開いていた時間だけで決まる。先に見る（押した時間の数え方に左右されないように）
-    if (r.openRatio >= 0.9) return "ana"
-    if (r.holdTime < 0.3) return "kabe"
+    // 「壁」は、ほとんど押さず、ドアもほとんど開いていなかった日（開店前からの長押しで開いていた日は、壁にしない）
+    if (r.holdTime < 0.3 && r.openRatio < 0.9) return "kabe"
+    // 連打は、ドアがほとんど開きっぱなしになるので、「穴」より先に見る
     if (r.presses >= 70) return "kaiten"
+    if (r.openRatio >= 0.9) return "ana"
     if (r.halfRatio >= 0.6) return "hanbiraki"
     if (r.pigeons >= 5) return "hato"
     if (r.temp <= 0) return "reitouko"

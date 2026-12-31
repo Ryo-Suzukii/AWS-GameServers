@@ -186,13 +186,31 @@ const Art = (() => {
     return Math.max(0.42, 1 - 0.58 * ((n - 1 - i) / (n - 1)) * Math.min(1, (n - 4) / 4))
   }
 
-  // 番号の札を、ほかの札と重ならない段に置く。placed は置き終わった札の [x, 段]。x と r（札の半径）は、ガラスの幅を 1 とした値
-  function tagRow(placed, x, r, prefer, rows) {
-    for (let i = 0; i < rows; i++) {
-      const row = (prefer + i) % rows
-      if (!placed.some((t) => t[1] === row && Math.abs(t[0] - x) < r * 2.2)) return row
+  // 番号の札の置き場所を決める。候補は、跡の左右（side から先に）× 段（prefer から先に）。
+  // 先に置いた札（placed = [{x, y}]）と重ならない最初の候補を返す。どこも重なるときは、いちばん近い札がいちばん遠い候補にする
+  // （札が別の札の真下に隠れないように）。minX〜maxX の外に出る候補は、ほかに無いときだけ使う
+  function tagPlace(placed, x0, dx, y0, pitch, rows, r, prefer, side, minX, maxX) {
+    let best = null
+    let bestGap = -1
+    for (const pass of [0, 1]) {
+      for (const sgn of [side, -side]) {
+        const x = x0 + dx * sgn
+        if ((x < minX || x > maxX) !== (pass === 1)) continue
+        for (let i = 0; i < rows; i++) {
+          const row = (prefer + i) % rows
+          const y = y0 + row * pitch
+          let gap = Infinity
+          for (const t of placed) gap = Math.min(gap, Math.hypot(t.x - x, t.y - y))
+          if (gap >= r * 2.15) return { x, y, row, side: sgn }
+          if (gap > bestGap) {
+            bestGap = gap
+            best = { x, y, row, side: sgn }
+          }
+        }
+      }
+      if (best) return best
     }
-    return prefer
+    return best
   }
 
   // 人のポーズ。描く側が使い回す（毎フレーム作り直さない）
@@ -640,7 +658,7 @@ const Art = (() => {
       S.ink = ink || INK
       S.print = false
     },
-    jit, blobPath, blob, rrectPath, rrect, wline, limb, paint, look, pose, resetPose, figure, pigeon, printPose, tag, printFade, tagRow,
+    jit, blobPath, blob, rrectPath, rrect, wline, limb, paint, look, pose, resetPose, figure, pigeon, printPose, tag, printFade, tagPlace,
   }
 })()
 

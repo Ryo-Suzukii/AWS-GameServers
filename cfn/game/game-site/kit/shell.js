@@ -368,5 +368,9 @@ HG.shell = (game) => {
     get screen() {
       return screen
     },
+    // いま出ている（または最後に出た）結果
+    get last() {
+      return last
+    },
   }
 }

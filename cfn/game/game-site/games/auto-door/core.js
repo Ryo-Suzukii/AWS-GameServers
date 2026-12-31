@@ -578,23 +578,32 @@ const Core = (() => {
       if (k <= 0) continue
       tagPos(p, off, d.prints, i)
       if (PT.x < L.fx0 + 8 || PT.x > L.fx1 - 8) continue
+      // 激突の瞬間は、跡といっしょに札も薄くする（新しくつぶれた顔に札がかぶらないように）
+      if (p.dk !== undefined && p.dk < 1) g.globalAlpha = p.dk
       Art.tag(g, PT.x + shx, PT.y, 11.5 * L.fs, p.n, k)
+      g.globalAlpha = 1
     }
   }
 
-  // 札の位置。段は、先に置いた札と重ならないように 1 回だけ決めて覚えておく
+  // 札の位置。跡の胸のあたりの横に置く。左右と段は、先に置いた札と重ならないように 1 回だけ決めて覚えておく
   function tagPos(p, off, prints, i) {
-    const H = L.HF * p.s
-    const tx = L.cx + p.x * L.FW + H * 0.34 * (p.n % 2 ? 1 : -1)
+    const r = 11.5 * L.fs
+    // 段の間は、札 1 個ぶんより少し広く。背の低い画面（横長など）では、ガラスからはみ出さないように詰める
+    const step = Math.min(25 * L.fs, L.HF * 0.15)
+    const y0 = L.gy - L.HF * 0.6
     if (p.row === undefined) {
-      const w = 2 * L.FW
-      p.tx = (tx - L.cx) / w
       const placed = []
-      for (let j = 0; j < i; j++) if (prints[j].row !== undefined) placed.push([prints[j].tx, prints[j].row])
-      p.row = Art.tagRow(placed, p.tx, (11.5 * L.fs) / w, (p.n >> 1) % 4, 4)
+      for (let j = 0; j < i; j++) {
+        const q = prints[j]
+        if (q.row !== undefined) placed.push({ x: L.cx + q.x * L.FW + L.HF * q.s * 0.34 * q.side, y: y0 + q.row * step })
+      }
+      const spot = Art.tagPlace(placed, L.cx + p.x * L.FW, L.HF * p.s * 0.34, y0, step, 4, r, (p.n >> 1) % 4, p.n % 2 ? 1 : -1, L.fx0 + r + 4, L.fx1 - r - 4)
+      p.row = spot.row
+      p.side = spot.side
     }
+    const tx = L.cx + p.x * L.FW + L.HF * p.s * 0.34 * p.side
     PT.x = tx + (tx >= L.cx ? off : -off)
-    PT.y = L.gy - H * 0.6 + p.row * 25 * L.fs
+    PT.y = Math.min(L.gy - r - 4, y0 + p.row * step)
   }
   const PT = { x: 0, y: 0 }
 
@@ -2004,6 +2013,13 @@ const Core = (() => {
         press(false, !e || e.type !== "pointerup")
       },
     })
+    document.addEventListener(
+      "touchmove",
+      (e) => {
+        if (ptr.on && e.cancelable) e.preventDefault()
+      },
+      { passive: false },
+    )
     document.addEventListener("keydown", (e) => {
       if (e.key !== " " || e.repeat || !day || day.phase !== "day" || !document.body.classList.contains("hg-playing")) return
       e.preventDefault()
@@ -2020,11 +2036,35 @@ const Core = (() => {
     loop.start()
   }
 
+  // 「あそびかた」のリンク（画面の左下）が、マットの下の「長押しで ひらく」に重なる画面（背の低いスマホ、X のアプリの中など）では、
+  // リンクを隠す（重なると、案内が読めず、押したつもりがリンクを踏んでしまう）。説明は、1 日終えたあとの結果の下でも読める
+  // 操作の案内（マットの下の「長押しで ひらく」）が占める場所。canvas の左上からの CSS ピクセル（文が切り替わっても収まる、広いほうで見る）
+  function hintBox() {
+    g.font = F(17 * L.fs, 900)
+    const tw = (Math.max(g.measureText(T.hold).width, g.measureText(T.keep).width) + 28) * 1.06
+    const th = 34 * L.fs * 1.06
+    return { x: L.cx - tw / 2, y: L.matY + L.matH + 24 * L.u - th / 2, w: tw, h: th }
+  }
+
+  function placeHelp() {
+    const pill = document.querySelector(".door-how")
+    if (!pill || !L || !canvas) return
+    pill.style.visibility = ""
+    const r = pill.getBoundingClientRect()
+    if (!r.width) return
+    const c = canvas.getBoundingClientRect()
+    const b = hintBox()
+    // リンクの押せる範囲は、見た目より 10px ほど広い。案内とのあいだに少しすきまも要る
+    const pad = 14
+    if (r.right + pad > c.left + b.x && r.left - pad < c.left + b.x + b.w && r.bottom + pad > c.top + b.y && r.top - pad < c.top + b.y + b.h) pill.style.visibility = "hidden"
+  }
+
   function resize() {
     if (!canvas) return
     const before = L
     if (!layout()) return
     if (before !== L) buildLayers()
+    placeHelp()
   }
 
   return {
@@ -2034,6 +2074,7 @@ const Core = (() => {
     setLang() {
       strings()
       if (L) buildLayers()
+      placeHelp()
     },
     // 見えていない間は止めておく（投稿画面から戻って結果が出し直されたときなど）。start() でまた動き出す
     pause() {
@@ -2045,6 +2086,7 @@ const Core = (() => {
       return {
         t: Math.round(d.t * 1000) / 1000, clock: clockText(d), W: Math.round(d.W * 1000) / 1000, held: d.held, temp: Math.round(d.temp * 10) / 10,
         bonks: d.bonks, entered: d.entered, pinches: d.pinches, presses: d.presses, phase: d.phase, seed: d.seed, next: Sim.next(d),
+        hint: L ? hintBox() : null,
         awkward: d.awkward, pigeons: d.pigeons, gaveUp: d.gaveUp, visitors: d.visitors.map((v) => `${v.kind}:${v.state}`).join(","), pets: pets.map((p) => [Math.round(p.x), Math.round(p.y)]),
       }
     },

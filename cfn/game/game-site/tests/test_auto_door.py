@@ -151,6 +151,21 @@ def main():
         )
         ok(carry[0][0] == "ana" and carry[0][2] is True, carry)
         ok(carry[1][0] == "kabe" and carry[2][0] == "kabe", carry)
+        # 連打（1 秒に 5 回）の 1 日は「回転ドア」。開きっぱなしに近くなるが「穴」にはしない
+        mash = page.evaluate(
+            """(() => { const out = []; for (const seed of [1, 2, 3]) { const d = Sim.create({ seed, first: seed === 1 }); let n = 0
+              while (d.phase === "day") { const t = (n / 120) % 0.2; Sim.setHeld(d, t < 0.08); Sim.step(d, 1 / 120); n++ }
+              for (let i = 0; i < 480; i++) Sim.step(d, 1 / 120)
+              const r = Sim.result(d); out.push([r.verdict, r.presses > 150, r.openRatio > 0.9]) } return out })()"""
+        )
+        ok(all(m == ["kaiten", True, True] for m in mash), mash)
+        # 結果の画像の番号の札: 13 人ぶつかった日でも、札が別の札の真下に隠れない（中心どうしが、半径より離れている）
+        tags = page.evaluate(
+            """(() => { let worst = 1e9, days = 0; for (let seed = 1; seed <= 120; seed++) { const r = Sim.run("never", seed, false); const t = Card.tagLayout(r.prints); days++
+              for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) worst = Math.min(worst, Math.hypot(t[i].x - t[j].x, t[i].y - t[j].y)) }
+              return [days, Math.round(worst), Card.TAG_R] })()"""
+        )
+        ok(tags[1] >= tags[2], tags)
         cards = page.evaluate(CARDS % json.dumps(LANGS))
         ok(cards == [], cards)
         ok(
@@ -215,6 +230,43 @@ def main():
         page.wait_for_function("__debugState().W === 0", timeout=4000)
         ok(page.evaluate("__debugState().held") is False, "pressing the margin beside the stage works as a hold")
         wide.close()
+
+        # ---- 背の低い画面（X のアプリの中など）: 「あそびかた」のリンクが、操作の案内（長押しで ひらく）に重ならない ----
+        for size, ua in [
+            (
+                (320, 568),
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/11.0",
+            ),
+            ((390, 760), None),
+        ]:
+            opts = {
+                "viewport": {"width": size[0], "height": size[1]},
+                "device_scale_factor": 2,
+                "is_mobile": True,
+                "has_touch": True,
+                "locale": "ja-JP",
+                "timezone_id": "Asia/Tokyo",
+            }
+            if ua:
+                opts["user_agent"] = ua
+            small = browser.new_context(**opts)
+            page = small.new_page()
+            for lang in LANGS:
+                page.goto(url + f"?season=none&lang={lang}")
+                page.wait_for_function("typeof window.__debugState === 'function'")
+                page.wait_for_timeout(300)
+                hit = page.evaluate(
+                    """(() => { const pill = document.querySelector('.door-how'); const shown = getComputedStyle(pill).visibility !== 'hidden'
+                    const c = document.getElementById('hg-canvas').getBoundingClientRect(); const b = __debugState().hint; const r = pill.getBoundingClientRect()
+                    // リンクの押せる範囲（見た目より 10px 広い）が、操作の案内に重なっていないこと
+                    const overlap = r.right + 10 > c.left + b.x && r.left - 10 < c.left + b.x + b.w && r.bottom + 10 > c.top + b.y && r.top - 10 < c.top + b.y + b.h
+                    const hint = document.elementFromPoint(c.left + b.x + 6, c.top + b.y + b.h / 2)
+                    return [shown, overlap, !!(hint && hint.closest('.door-how')), Math.round(b.w)] })()"""
+                )
+                ok(hit[0] is False or (hit[1] is False and hit[2] is False), [size, lang, hit])
+                if not ua:
+                    ok(hit[0] is True, [size, lang, "the link is shown on an ordinary phone"])
+            small.close()
 
         # ---- 自動で遊ぶ指定（?bot=）: 記録にも回数にも残さない。画面にさわれば、そこからは自分で操作できる ----
         page = ctx.new_page()

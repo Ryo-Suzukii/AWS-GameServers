@@ -36,14 +36,33 @@ const Card = (() => {
   }
 
   // 証拠写真: 夜、店の中から見た閉まったドア
+  // 証拠写真の中の寸法（ガラスの左端・幅、足もとの高さ、人の背の高さ）
+  const PHOTO = { x0: 56, y0: 170, w: 968, h: 710, beam: 66, post: 40, floor: 50 }
+  function photoGeo() {
+    const { x0, y0, w, h, beam, post, floor } = PHOTO
+    const gx0 = x0 + post
+    const gw = x0 + w - post - gx0
+    const gt = y0 + beam
+    const gb = y0 + h - floor
+    const hz = gt + (gb - gt) * 0.3
+    const gy = gb - 12
+    return { gx0, gw, gy, HF: (gy - hz) * 0.9 }
+  }
+
+  // 番号の札の位置。跡の胸のあたりの横に、ほかの札と重ならないように置く（テストからも呼ぶ）
+  const TAG_R = 23
+  function tagLayout(prints) {
+    const { gx0, gw, gy, HF } = photoGeo()
+    const placed = []
+    for (const p of prints) {
+      const spot = Art.tagPlace(placed, gx0 + gw * p.x, HF * (p.s || 1) * 0.34, gy - HF * 0.6, 50, 5, TAG_R, (p.n >> 1) % 4, p.n % 2 ? 1 : -1, gx0 + TAG_R + 4, gx0 + gw - TAG_R - 4)
+      placed.push({ x: spot.x, y: spot.y, n: p.n })
+    }
+    return placed
+  }
+
   function photo(g, r, lang) {
-    const x0 = 56
-    const y0 = 170
-    const w = 968
-    const h = 710
-    const beam = 66
-    const post = 40
-    const floor = 50
+    const { x0, y0, w, h, beam, post, floor } = PHOTO
     const gx0 = x0 + post
     const gx1 = x0 + w - post
     const gw = gx1 - gx0
@@ -320,15 +339,7 @@ const Card = (() => {
       if (fade > 0.8) g.drawImage(cv, px, py)
       g.globalAlpha = 1
     }
-    // 番号の札は、重ならない段に置く
-    const placed = []
-    for (const p of prints) {
-      const ph = HF * (p.s || 1)
-      const tx = gx0 + gw * p.x + ph * 0.34 * (p.n % 2 ? 1 : -1)
-      const row = Art.tagRow(placed, (tx - gx0) / gw, 23 / gw, (p.n >> 1) % 4, 4)
-      placed.push([(tx - gx0) / gw, row])
-      Art.tag(g, tx, gy - ph * 0.6 + row * 50, 23, p.n, 1)
-    }
+    for (const t of tagLayout(prints)) Art.tag(g, t.x, t.y, TAG_R, t.n, 1)
     g.fillStyle = "rgba(255,255,255,0.92)"
     g.font = font(26, 800)
     g.textAlign = "right"
@@ -542,5 +553,5 @@ const Card = (() => {
     return codes.includes(r.verdict) ? r.verdict : ""
   }
 
-  return { render, sentence, sentenceCount, code }
+  return { render, sentence, sentenceCount, code, tagLayout, TAG_R }
 })()

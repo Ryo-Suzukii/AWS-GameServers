@@ -138,7 +138,7 @@ html:lang(en) .hg-title-pitch {
 
 /* 英語は 1 語が長いので、丸の中に収まるように小さくする */
 html:lang(en) .door-stamp.is-found {
-  font-size: 0.5625rem;
+  font-size: min(0.5625rem, 2.5vw);
   letter-spacing: -0.01em;
 }
 
@@ -189,4 +189,18 @@ html:lang(en) .door-stamp.is-found {
   font-size: 0.75rem;
   font-weight: 800;
   color: var(--g-accent);
+}
+
+
+/* 幅のとてもせまい画面（320px など）: 題名とひとことを小さくして、店の看板の上にかぶらないようにする */
+@media (max-width: 340px) {
+  .hg-title-name {
+    font-size: 1.0625rem;
+  }
+
+  .hg-title-pitch {
+    max-width: none;
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
 }

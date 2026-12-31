@@ -89,8 +89,11 @@
   book()
   // X の投稿画面から戻ってきて結果が出し直されたときは、店長メモも出し直す
   if (shell.screen === "result") {
-    memoId = Number(HG.store.get("memo", -1))
-    showMemo()
+    // 自動で遊んだ回（?bot=）の結果には、店長メモを出さない
+    if (!(shell.last && shell.last.auto)) {
+      memoId = Number(HG.store.get("memo", -1))
+      showMemo()
+    }
     Core.pause()
   }
 })()
