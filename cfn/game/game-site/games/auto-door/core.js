@@ -578,8 +578,9 @@ const Core = (() => {
       if (k <= 0) continue
       tagPos(p, off, d.prints, i)
       if (PT.x < L.fx0 + 8 || PT.x > L.fx1 - 8) continue
-      // 激突の瞬間は、跡といっしょに札も薄くする（新しくつぶれた顔に札がかぶらないように）
-      if (p.dk !== undefined && p.dk < 1) g.globalAlpha = p.dk
+      // 激突の瞬間は、その近くにある札も薄くする（新しくつぶれた顔に札がかぶらないように）
+      const fade = Math.min(p.dk === undefined ? 1 : p.dk, p.tk === undefined ? 1 : p.tk)
+      if (fade < 1) g.globalAlpha = fade
       Art.tag(g, PT.x + shx, PT.y, 11.5 * L.fs, p.n, k)
       g.globalAlpha = 1
     }
@@ -595,9 +596,9 @@ const Core = (() => {
       const placed = []
       for (let j = 0; j < i; j++) {
         const q = prints[j]
-        if (q.row !== undefined) placed.push({ x: L.cx + q.x * L.FW + L.HF * q.s * 0.34 * q.side, y: y0 + q.row * step })
+        if (q.row !== undefined) placed.push({ x: L.cx + q.x * L.FW + L.HF * q.s * 0.34 * q.side, y: Math.min(L.gy - r - 4, y0 + q.row * step) })
       }
-      const spot = Art.tagPlace(placed, L.cx + p.x * L.FW, L.HF * p.s * 0.34, y0, step, 4, r, (p.n >> 1) % 4, p.n % 2 ? 1 : -1, L.fx0 + r + 4, L.fx1 - r - 4)
+      const spot = Art.tagPlace(placed, L.cx + p.x * L.FW, L.HF * p.s * 0.34, y0, step, 4, r, (p.n >> 1) % 4, p.n % 2 ? 1 : -1, L.fx0 + r + 4, L.fx1 - r - 4, L.gy - r - 4)
       p.row = spot.row
       p.side = spot.side
     }
@@ -641,7 +642,11 @@ const Core = (() => {
       if (!on) return
       day.bot = ""
     }
-    if (!on && day.phase === "attract" && !day.begun && day.now - day.pressAt < 0.3) hintKeep = true
+    if (!on && day.phase === "attract" && !day.begun && day.now - day.pressAt < 0.3 && !hintKeep) {
+      hintKeep = true
+      // 案内の文が変わる（長くなることがある）ので、リンクとの重なりを見直す
+      placeHelp()
+    }
     Sim.setHeld(day, on, soft)
   }
 
@@ -835,9 +840,15 @@ const Core = (() => {
     }
     for (const list of [d.prints, d.extras]) {
       for (const q of list) {
-        const target = hitX !== null && (q.n === 0 || q.n !== hitN) && Math.abs(q.x - hitX) < 0.4 ? 0.22 : 1
+        const other = hitX !== null && (q.n === 0 || q.n !== hitN)
+        const target = other && Math.abs(q.x - hitX) < 0.4 ? 0.22 : 1
         const now = q.dk === undefined ? 1 : q.dk
         q.dk = now + (target - now) * Math.min(1, dt * (target < now ? 30 : 4))
+        // 番号の札は、跡の横に離して置いてあるので、札そのものの位置で決める
+        const tagX = q.side === undefined ? q.x : q.x + (L.HF * q.s * 0.34 * q.side) / L.FW
+        const tagTarget = other && Math.abs(tagX - hitX) < 0.4 ? 0.22 : 1
+        const tagNow = q.tk === undefined ? 1 : q.tk
+        q.tk = tagNow + (tagTarget - tagNow) * Math.min(1, dt * (tagTarget < tagNow ? 30 : 4))
       }
     }
     impact = hitX !== null
@@ -2041,7 +2052,7 @@ const Core = (() => {
   // 操作の案内（マットの下の「長押しで ひらく」）が占める場所。canvas の左上からの CSS ピクセル（文が切り替わっても収まる、広いほうで見る）
   function hintBox() {
     g.font = F(17 * L.fs, 900)
-    const tw = (Math.max(g.measureText(T.hold).width, g.measureText(T.keep).width) + 28) * 1.06
+    const tw = (g.measureText(hintKeep ? T.keep : T.hold).width + 28) * 1.06
     const th = 34 * L.fs * 1.06
     return { x: L.cx - tw / 2, y: L.matY + L.matH + 24 * L.u - th / 2, w: tw, h: th }
   }
@@ -2054,9 +2065,8 @@ const Core = (() => {
     if (!r.width) return
     const c = canvas.getBoundingClientRect()
     const b = hintBox()
-    // リンクの押せる範囲は、見た目より 10px ほど広い。案内とのあいだに少しすきまも要る
-    const pad = 14
-    if (r.right + pad > c.left + b.x && r.left - pad < c.left + b.x + b.w && r.bottom + pad > c.top + b.y && r.top - pad < c.top + b.y + b.h) pill.style.visibility = "hidden"
+    // リンクの押せる範囲は、見た目より少し広い（game.css の .door-how::after と同じ: 上 10px、右 6px、下 8px、左 10px）
+    if (r.right + 6 > c.left + b.x && r.left - 10 < c.left + b.x + b.w && r.bottom + 8 > c.top + b.y && r.top - 10 < c.top + b.y + b.h) pill.style.visibility = "hidden"
   }
 
   function resize() {

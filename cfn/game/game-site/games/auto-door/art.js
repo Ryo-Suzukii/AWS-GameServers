@@ -188,8 +188,8 @@ const Art = (() => {
 
   // 番号の札の置き場所を決める。候補は、跡の左右（side から先に）× 段（prefer から先に）。
   // 先に置いた札（placed = [{x, y}]）と重ならない最初の候補を返す。どこも重なるときは、いちばん近い札がいちばん遠い候補にする
-  // （札が別の札の真下に隠れないように）。minX〜maxX の外に出る候補は、ほかに無いときだけ使う
-  function tagPlace(placed, x0, dx, y0, pitch, rows, r, prefer, side, minX, maxX) {
+  // （札が別の札の真下に隠れないように）。minX〜maxX の外に出る候補は、ほかに無いときだけ使う。maxY より下には置かない
+  function tagPlace(placed, x0, dx, y0, pitch, rows, r, prefer, side, minX, maxX, maxY = Infinity) {
     let best = null
     let bestGap = -1
     for (const pass of [0, 1]) {
@@ -198,7 +198,7 @@ const Art = (() => {
         if ((x < minX || x > maxX) !== (pass === 1)) continue
         for (let i = 0; i < rows; i++) {
           const row = (prefer + i) % rows
-          const y = y0 + row * pitch
+          const y = Math.min(maxY, y0 + row * pitch)
           let gap = Infinity
           for (const t of placed) gap = Math.min(gap, Math.hypot(t.x - x, t.y - y))
           if (gap >= r * 2.15) return { x, y, row, side: sgn }

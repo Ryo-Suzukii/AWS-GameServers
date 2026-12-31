@@ -243,13 +243,8 @@ def main():
         wide.close()
 
         # ---- 背の低い画面（X のアプリの中など）: 「あそびかた」のリンクが、操作の案内（長押しで ひらく）に重ならない ----
-        for size, ua in [
-            (
-                (320, 568),
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/11.0",
-            ),
-            ((390, 760), None),
-        ]:
+        x_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/11.0"
+        for size, ua in [((320, 568), x_ua), ((375, 600), x_ua), ((390, 700), x_ua), ((390, 760), None)]:
             opts = {
                 "viewport": {"width": size[0], "height": size[1]},
                 "device_scale_factor": 2,
@@ -269,14 +264,14 @@ def main():
                 hit = page.evaluate(
                     """(() => { const pill = document.querySelector('.door-how'); const shown = getComputedStyle(pill).visibility !== 'hidden'
                     const c = document.getElementById('hg-canvas').getBoundingClientRect(); const b = __debugState().hint; const r = pill.getBoundingClientRect()
-                    // リンクの押せる範囲（見た目より 10px 広い）が、操作の案内に重なっていないこと
-                    const overlap = r.right + 10 > c.left + b.x && r.left - 10 < c.left + b.x + b.w && r.bottom + 10 > c.top + b.y && r.top - 10 < c.top + b.y + b.h
+                    // リンクの押せる範囲（見た目より上 10・右 6・下 8・左 10px 広い）が、操作の案内に重なっていないこと
+                    const overlap = r.right + 6 > c.left + b.x && r.left - 10 < c.left + b.x + b.w && r.bottom + 8 > c.top + b.y && r.top - 10 < c.top + b.y + b.h
                     const hint = document.elementFromPoint(c.left + b.x + 6, c.top + b.y + b.h / 2)
                     return [shown, overlap, !!(hint && hint.closest('.door-how')), Math.round(b.w)] })()"""
                 )
                 ok(hit[0] is False or (hit[1] is False and hit[2] is False), [size, lang, hit])
-                if not ua:
-                    ok(hit[0] is True, [size, lang, "the link is shown on an ordinary phone"])
+                if size[1] >= 700:
+                    ok(hit[0] is True, [size, lang, "the link is shown where there is room"])
             small.close()
 
         # ---- 自動で遊ぶ指定（?bot=）: 記録にも回数にも残さない。画面にさわれば、そこからは自分で操作できる ----
