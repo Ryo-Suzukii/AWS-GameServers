@@ -12,7 +12,8 @@
 //     core.setLang(lang)             言葉が変わった（任意）
 //     core.debug()                   自動テスト用に、いまの状態を小さなオブジェクトで返す（任意）
 //     card.render(result, { lang })  結果の画像（縦 1080x1350）を描いた canvas を返す
-//     card.sentence(result, lang)    投稿に使う 1 文（ハッシュタグと URL は付けない）
+//     card.sentence(result, lang, n) 投稿に使う 1 文（ハッシュタグと URL は付けない）。n は言い回しの番号（0 から）
+//     card.sentenceCount(result, lang) 言い回しがいくつあるか（任意。2 以上なら「ひとことを変える」ボタンが出る）
 //     card.code(result)              結果ごとのシェア用ページの code（無ければ空文字。任意）
 //     strings                        { ja: { キー: 文 }, en: {...} }。HTML の data-i18n="キー" の要素に入る
 //
@@ -40,6 +41,7 @@ HG.shell = (game) => {
       "hg.saved": "画像を保存しました",
       "hg.wait": "画像を作っています",
       "hg.sound": "音",
+      "hg.vary": "ひとことを変える",
     },
     en: {
       "hg.start": "Play",
@@ -55,6 +57,7 @@ HG.shell = (game) => {
       "hg.saved": "Image saved",
       "hg.wait": "Making the image",
       "hg.sound": "Sound",
+      "hg.vary": "Change the wording",
     },
     zh: {
       "hg.start": "開始",
@@ -70,6 +73,7 @@ HG.shell = (game) => {
       "hg.saved": "已儲存圖片",
       "hg.wait": "正在製作圖片",
       "hg.sound": "聲音",
+      "hg.vary": "換一句",
     },
     ko: {
       "hg.start": "시작",
@@ -85,6 +89,7 @@ HG.shell = (game) => {
       "hg.saved": "이미지를 저장했어요",
       "hg.wait": "이미지를 만드는 중이에요",
       "hg.sound": "소리",
+      "hg.vary": "문구 바꾸기",
     },
   }
   const LANG_NAMES = { ja: "日本語", en: "English", zh: "繁體中文", ko: "한국어" }
@@ -109,6 +114,7 @@ HG.shell = (game) => {
     copy: $("hg-share-copy"),
     save: $("hg-share-save"),
     toast: $("hg-toast"),
+    vary: $("hg-vary"),
     sound: $("hg-sound"),
     lang: $("hg-lang"),
   }
@@ -119,6 +125,7 @@ HG.shell = (game) => {
   let blob = null
   let blobUrl = ""
   let shareText = ""
+  let variant = 0
   let renderToken = 0
   let toastTimer = 0
   const storeKey = `hg:${gameId}:last`
@@ -135,15 +142,24 @@ HG.shell = (game) => {
     el.sound.setAttribute("aria-label", t("hg.sound"))
   }
 
-  // 結果の画像と投稿の文を作り直す（結果が出たときと、言葉を切り替えたとき）
-  const renderResult = (animate) => {
+  // 投稿の文を作る（言い回しを変えたときは、ここだけやり直す）
+  const renderSentence = () => {
     const lang = HG.i18n.lang
-    const sentence = card.sentence(last, lang)
+    const count = card.sentenceCount ? card.sentenceCount(last, lang) : 1
+    if (variant >= count) variant = 0
+    const sentence = card.sentence(last, lang, variant)
     const tag = HG.config.game && HG.config.game.hashtag
     shareText = tag ? `${sentence} #${tag}` : sentence
     el.sentence.textContent = sentence
     el.card.alt = sentence
     HG.share.bind(el.shareX, { text: shareText, url: HG.share.targetUrl(card.code ? card.code(last) : "") })
+    if (el.vary) el.vary.hidden = count < 2
+  }
+
+  // 結果の画像と投稿の文を作り直す（結果が出たときと、言葉を切り替えたとき）
+  const renderResult = (animate) => {
+    const lang = HG.i18n.lang
+    renderSentence()
     el.shareImage.hidden = !HG.share.canShareFiles()
     el.save.hidden = !HG.share.canDownload()
     // 画像は、ボタンが押される前に作っておく（押されてから作ると、共有メニューを開く権利が切れる）
@@ -178,6 +194,7 @@ HG.shell = (game) => {
   const finish = (result) => {
     if (screen !== "play") return
     last = result
+    variant = 0
     HG.track("end")
     try {
       sessionStorage.setItem(storeKey, JSON.stringify(result))
@@ -207,6 +224,13 @@ HG.shell = (game) => {
   el.retry.addEventListener("click", start)
 
   el.shareX.addEventListener("click", () => HG.track("share-x"))
+
+  if (el.vary) {
+    el.vary.addEventListener("click", () => {
+      variant++
+      renderSentence()
+    })
+  }
 
   el.copy.addEventListener("click", () => {
     HG.track("share-copy")

@@ -258,6 +258,20 @@ body.hg-playing .hg-title {
   line-height: 1.6;
 }
 
+/* 文の下の、小さな文字のボタン（言い回しを変える） */
+.hg-link {
+  min-height: 36px;
+  margin: 2px auto 0;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--g-sub);
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
 .hg-actions {
   display: flex;
   flex-wrap: wrap;

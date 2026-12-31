@@ -151,11 +151,12 @@ cd cfn/game/game-site
 
 | 渡すもの | 内容 |
 | --- | --- |
-| `core.setup(canvas, api)` | 最初に 1 回呼ばれる。遊び終わったら `api.finish(result)` を呼ぶ（`result` は JSON にできる値） |
+| `core.setup(canvas, api)` | 最初に 1 回呼ばれる。遊び終わったら `api.finish(result)` を呼ぶ（`result` は JSON にできる値）。題名の画面で canvas をさわって始めるゲームは `api.begin()` を呼ぶ |
 | `core.start({ seed, run })` | 遊び始める。`seed` が同じなら同じ展開になるようにする |
 | `core.resize()` / `core.setLang(lang)` / `core.debug()` | 任意。画面の大きさや言葉が変わったとき、自動テスト用の状態 |
 | `card.render(result, { lang })` | 結果の画像（縦 1080x1350）を描いた canvas を返す |
-| `card.sentence(result, lang)` | 投稿に使う 1 文（ハッシュタグと URL は shell が付ける） |
+| `card.sentence(result, lang, n)` | 投稿に使う 1 文（ハッシュタグと URL は shell が付ける）。`n` は言い回しの番号 |
+| `card.sentenceCount(result, lang)` | 任意。言い回しの数。2 以上なら「ひとことを変える」のボタンが出る |
 | `card.code(result)` | 任意。結果ごとのシェア用ページの `code` |
 | `strings` | `{ ja: { キー: 文 }, en: {...} }`。HTML の `data-i18n="キー"` の要素に入る |
 
