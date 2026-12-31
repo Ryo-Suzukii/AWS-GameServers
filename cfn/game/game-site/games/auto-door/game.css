@@ -54,6 +54,7 @@ html:lang(en) .hg-title-pitch {
 
 /* 「あそびかた」へのリンク。題名の画面は指でスクロールできないので、下に続く説明へ行く道を、画面の左下（カウンターの手前）に置く */
 .door-how {
+  position: relative;
   align-self: flex-start;
   margin-top: auto;
   margin-bottom: calc(var(--hg-bottom) + 12px);
@@ -66,6 +67,13 @@ html:lang(en) .hg-title-pitch {
   font-weight: 800;
   line-height: 1.2;
   text-decoration: none;
+}
+
+/* 見た目は小さいままで、押せる範囲だけを広げる */
+.door-how::after {
+  content: "";
+  position: absolute;
+  inset: -10px -10px -8px -10px;
 }
 
 .hg-tool,

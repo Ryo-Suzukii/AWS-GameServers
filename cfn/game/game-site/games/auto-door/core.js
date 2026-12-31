@@ -1982,7 +1982,13 @@ const Core = (() => {
       accept(e) {
         const el = e.target
         if (stage.hidden || !(el instanceof Element) || el.closest("button, a, select, input")) return false
-        return el === document.documentElement || el === document.body || stage.contains(el)
+        if (stage.contains(el)) return true
+        // 余白（html / body）は、遊んでいる最中か、遊ぶ場面の真横を押したときだけ受ける。スクロールバーの上や、場面より下の余白は受けない
+        const root = document.documentElement
+        if (el !== root && el !== document.body) return false
+        if (document.body.classList.contains("hg-playing")) return true
+        const r = stage.getBoundingClientRect()
+        return e.clientX < root.clientWidth && e.clientY < root.clientHeight && r.top >= -1 && e.clientY >= r.top && e.clientY <= r.bottom
       },
       down(p, e) {
         touched = true

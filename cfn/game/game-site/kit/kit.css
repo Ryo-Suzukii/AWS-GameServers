@@ -4,6 +4,9 @@
 html {
   -webkit-text-size-adjust: 100% !important;
   text-size-adjust: 100% !important;
+  /* 指での拡大（ピンチ、2 回タップ）は止め、スクロールだけを通す。拡大したまま遊び始めると、遊ぶ場面が画面からはみ出して戻せなくなるため
+     （viewport の user-scalable=no を無視するブラウザでも効く） */
+  touch-action: pan-x pan-y;
   /* 画面の端の余白。ノッチやホームバーを避けるのに使う（iPhone の X アプリの中では kit.js が上書きする） */
   --hg-top: env(safe-area-inset-top, 0px);
   --hg-bottom: env(safe-area-inset-bottom, 0px);

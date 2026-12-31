@@ -157,7 +157,18 @@ const HG = (() => {
       // ブラウザの標準の文字サイズ（ふつうは 16px）を変えている場合は、rem で決めた文字だけが大きくなる。
       // ゲームの画面は文字の大きさを前提に組んであるので、ゲームのページではこれも打ち消す
       if (config.game) {
-        const base = parseFloat(getComputedStyle(root).fontSize) / 16
+        // rem で決めた幅と px で決めた幅を比べる（アプリによる文字の拡大がかかっていても、両方に同じだけかかるので打ち消し合う）
+        const width = (font) => {
+          const probe = doc.createElement("span")
+          probe.textContent = "mmmmmmmmmm"
+          probe.style.cssText = `position:absolute;left:-9999px;top:0;font:${font} monospace;white-space:nowrap;visibility:hidden`
+          doc.body.appendChild(probe)
+          const w = probe.getBoundingClientRect().width
+          probe.remove()
+          return w
+        }
+        const px = width("160px")
+        const base = px > 0 ? width("10rem") / px : 1
         if (base > 1.04 || base < 0.96) textScale *= base
       }
       if (textScale !== 1) root.style.fontSize = `${(100 / textScale).toFixed(2)}%`
