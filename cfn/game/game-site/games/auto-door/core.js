@@ -18,6 +18,7 @@ const Core = (() => {
   const SC = (z) => 1 / (1 + 2.3 * (1 - z))
   const params = new URLSearchParams(location.search)
   const BOT = params.get("bot") || ""
+  const FIRST_SEED = 1
   const FAST = params.get("fast") === "1" ? 3 : 1
   const still = HG.env.reducedMotion
 
@@ -1864,7 +1865,10 @@ const Core = (() => {
     const prev = day
     const cont = !!(prev && prev.phase === "attract")
     const first = !(HG.store.get("days", 0) > 0) && params.get("first") !== "0"
-    day = Sim.create({ seed: o.seed, first: first || params.get("first") === "1", bot: BOT, from: cont ? prev : null })
+    const firstDay = first || params.get("first") === "1"
+    // 初めての 1 日は、種も固定して、来る人も順番も全員まったく同じにする（?seed= で指定したときは、それに従う）
+    const seed = firstDay && params.get("seed") === null ? FIRST_SEED : o.seed
+    day = Sim.create({ seed, first: firstDay, bot: BOT, from: cont ? prev : null })
     finished = false
     closeT = 0
     freeze = 0
@@ -1961,7 +1965,7 @@ const Core = (() => {
       const d = day
       return {
         t: Math.round(d.t * 1000) / 1000, clock: clockText(d), W: Math.round(d.W * 1000) / 1000, held: d.held, temp: Math.round(d.temp * 10) / 10,
-        bonks: d.bonks, entered: d.entered, pinches: d.pinches, presses: d.presses, phase: d.phase, next: Sim.next(d),
+        bonks: d.bonks, entered: d.entered, pinches: d.pinches, presses: d.presses, phase: d.phase, seed: d.seed, next: Sim.next(d),
         awkward: d.awkward, pigeons: d.pigeons, gaveUp: d.gaveUp, visitors: d.visitors.map((v) => `${v.kind}:${v.state}`).join(","), pets: pets.map((p) => [Math.round(p.x), Math.round(p.y)]),
       }
     },

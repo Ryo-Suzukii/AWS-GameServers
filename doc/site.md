@@ -111,6 +111,7 @@ cd cfn/game/game-site
 | `test_build.py` | ビルド（埋め込み、エスケープ、広告の設定、シェア用ページ、失敗するべき入力） | `python3` だけ |
 | `test_functions.js` | CloudFront Functions（URL の読み替え、親ドメインからの転送）。テンプレートのコードを取り出して動かす | `node` |
 | `test_kit.py` / `test_shell.py` | 共通部品と画面の流れを、スマホの大きさのブラウザで確かめる | Python 版の Playwright と Chromium |
+| `test_auto_door.py` | ゲーム「自動ドア（手動）」の進行・判定・4 つの言葉の文言・結果の画面 | Python 版の Playwright と Chromium |
 | `playtest.js` | ゲームをスマホの大きさのブラウザで動かし、操作を再生して録画と画面写真を残す | Node 版の Playwright |
 | `make_og.py` | X のカードと一覧に出す画像（`static/og.png`、1200x630）を、ゲームの実際の画面の 1 コマと題名から作る | Python 版の Playwright |
 | `record_clip.py` | 告知用の動画を、時計を止めて 1 コマずつ進めながら録る（`clips/<game>.json` が操作の台本） | Python 版の Playwright と `ffmpeg` |
@@ -119,7 +120,7 @@ cd cfn/game/game-site
 ```sh
 cd cfn/game/game-site
 python3 tests/test_build.py && node tests/test_functions.js
-python3 tests/test_kit.py && python3 tests/test_shell.py   # Chromium の場所は環境変数 CHROMIUM_PATH で指定できる
+python3 tests/test_kit.py && python3 tests/test_shell.py && python3 tests/test_auto_door.py   # Chromium の場所は環境変数 CHROMIUM_PATH で指定できる
 ```
 
 ## サイトの設定（site.json）

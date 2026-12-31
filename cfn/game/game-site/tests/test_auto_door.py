@@ -1,0 +1,231 @@
+"""ゲーム「自動ドア（手動）」のテスト。スマホの大きさのブラウザで開き、進行・判定・文言・結果の画面を確かめる。"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+SITE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import site_serve
+
+GAME = "auto-door"
+LANGS = ["ja", "en", "zh", "ko"]
+
+# 何日ぶんも回して、判定と文を集める（描画なし）
+SWEEP = """(() => {
+  const langs = %s
+  const verdicts = {}
+  const bad = []
+  const byBot = {}
+  let sentences = 0
+  let longest = 0
+  for (const bot of ["perfect", "novice", "always", "never", "tap"]) {
+    byBot[bot] = {}
+    for (let seed = 1; seed <= 80; seed++) {
+      const r = Sim.run(bot, seed, seed === 1)
+      byBot[bot][r.verdict] = (byBot[bot][r.verdict] || 0) + 1
+      verdicts[r.verdict] = r
+      for (const lang of langs) {
+        const n = Card.sentenceCount(r, lang)
+        const seen = new Set()
+        for (let i = 0; i < n; i++) {
+          const t = Card.sentence(r, lang, i)
+          sentences++
+          longest = Math.max(longest, t.length)
+          if (seen.has(t)) bad.push(["duplicate", bot, seed, lang, t])
+          seen.add(t)
+          if (/undefined|NaN|[{}]|(^|[^0-9])0人ぶつかり|\\b0 people|\\b1 people|(^|[^0-9])0명이 부딪|有0人|  /.test(t)) bad.push(["wording", bot, seed, lang, t])
+        }
+        if (Card.sentence(r, lang, n) !== Card.sentence(r, lang, 0)) bad.push(["wrap", bot, seed, lang])
+      }
+    }
+  }
+  return { byBot, found: Object.keys(verdicts), bad: bad.slice(0, 8), sentences, longest }
+})()"""
+
+# 16 種類の判定それぞれで、結果の画像と文が 4 つの言葉で作れること
+CARDS = """(() => {
+  const langs = %s
+  const base = Sim.run("novice", 3, false)
+  const out = []
+  for (const id of Sim.VERDICTS) {
+    const r = JSON.parse(JSON.stringify(base))
+    r.verdict = id
+    r.voice = ["kabe", "ana", "kaiten", "hanbiraki", "hato", "reitouko"].includes(id) ? "mgr" : r.voice
+    for (const lang of langs) {
+      const c = Card.render(r, { lang })
+      const t = Card.sentence(r, lang, 0)
+      if (c.width !== 1080 || c.height !== 1350 || !t || /undefined|[{}]/.test(t)) out.push([id, lang, c.width, c.height, t])
+    }
+  }
+  return out
+})()"""
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp(prefix="doortest-"))
+    checks = 0
+
+    def ok(cond, msg):
+        nonlocal checks
+        if not cond:
+            raise AssertionError(msg)
+        checks += 1
+
+    subprocess.run([sys.executable, "build.py", "--dist", str(tmp / "dist"), "--only", GAME], cwd=SITE, check=True, capture_output=True)
+    html = (tmp / "dist" / "games" / GAME / "index.html").read_text(encoding="utf-8")
+    game = json.loads((SITE / "games" / GAME / "game.json").read_text(encoding="utf-8"))
+    ok(game["langs"] == LANGS, game["langs"])
+    # スクリプトが動く前の HTML に、題名と遊び方の文がある（検索エンジンと、読み込み中の表示のため）
+    ok("自動ドア（手動）" in html.split("<script")[0] and "押している間だけ" in html.split("<script")[0], "static title and pitch")
+    ok(
+        'property="og:image" content="https://games.hayaa.jp/games/auto-door/og.png"' in html and (tmp / "dist/games/auto-door/og.png").stat().st_size > 20000,
+        "thumbnail",
+    )
+    ok(len(html.encode("utf-8")) < 400 * 1024, "page weight")
+
+    server = site_serve.start(tmp / "dist")
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    url = f"{base}/games/{GAME}"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
+        ctx = browser.new_context(
+            viewport={"width": 390, "height": 760}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ja-JP", timezone_id="Asia/Tokyo"
+        )
+        external = []
+        ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base) else (external.append(route.request.url), route.abort()))
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
+
+        # ---- 文言: 4 つの言葉で、同じキーと同じ差し込み（{n} など）がそろっている ----
+        page.goto(url + "?season=none")
+        page.wait_for_function("typeof window.__debugState === 'function'")
+        diff = page.evaluate(
+            """(() => { const out = []; // 英語だけの差し込み（{people}・{only} は {n} の、{mon} は {m} の言い換え）は、同じものとして比べる
+            const ph = (t) => [...new Set((t.match(/\\{\\w+\\}/g) || []).map((x) => (x === "{people}" || x === "{only}" ? "{n}" : x === "{mon}" ? "{m}" : x)))].sort().join()
+            for (const lang of Object.keys(STR)) for (const key of Object.keys(STR.ja)) {
+              if (!(key in STR[lang])) out.push([lang, key, "missing"])
+              else if (ph(STR[lang][key]) !== ph(STR.ja[key])) out.push([lang, key, "placeholders"])
+              else if ((STR[lang][key].match(/\\n/g) || []).length > (STR.ja[key].match(/\\n/g) || []).length + 1) out.push([lang, key, "lines"]) }
+            for (const lang of Object.keys(STR)) for (const key of Object.keys(STR[lang])) if (!(key in STR.ja)) out.push([lang, key, "extra"])
+            return [Object.keys(STR), out] })()"""
+        )
+        ok(diff[0] == LANGS and diff[1] == [], diff)
+
+        # ---- 進行と判定（描画なしで何日ぶんも回す） ----
+        sweep = page.evaluate(SWEEP % json.dumps(LANGS))
+        ok(sweep["byBot"]["perfect"] == {"honmono": 80}, sweep["byBot"]["perfect"])
+        ok(sweep["byBot"]["never"] == {"kabe": 80}, sweep["byBot"]["never"])
+        ok(sweep["byBot"]["always"] == {"ana": 80}, sweep["byBot"]["always"])
+        ok(sweep["byBot"]["tap"] == {"hanbiraki": 80}, sweep["byBot"]["tap"])
+        # 不慣れな人は、ふつうの判定（手動・ほぼ自動ドア）が中心で、たまに「本物」も出る
+        novice = sweep["byBot"]["novice"]
+        ok(novice.get("shudou", 0) + novice.get("hobo-jidou", 0) >= 40 and novice.get("honmono", 0) <= 30, novice)
+        ok(sweep["bad"] == [] and sweep["sentences"] > 5000 and sweep["longest"] <= 120, [sweep["bad"], sweep["sentences"], sweep["longest"]])
+        # 同じ種なら同じ 1 日になる。コマの長さ（1/120 秒）が変わらないので、端末の速さにも左右されない
+        same = page.evaluate(
+            "JSON.stringify(Sim.run('novice', 7, false)) === JSON.stringify(Sim.run('novice', 7, false)) && JSON.stringify(Sim.run('novice', 7, false)) !== JSON.stringify(Sim.run('novice', 8, false))"
+        )
+        ok(same is True, "deterministic per seed")
+        # 初めての日は、来る人の種類と順番が決まっている（細部は種で変わるので、実際のゲームでは種も固定する。下で確かめる）
+        first = page.evaluate("[1, 99].map((seed) => { const d = Sim.create({ seed, first: true }); return d.queue.map((e) => e.kind).join() })")
+        ok(first[0] == first[1] and first[0].startswith("walker,passer,phone"), first)
+        cards = page.evaluate(CARDS % json.dumps(LANGS))
+        ok(cards == [], cards)
+        ok(
+            page.evaluate("Sim.VERDICTS.length") == 16
+            and page.evaluate("Sim.VERDICTS.every((id) => Object.keys(STR).every((l) => STR[l]['stamp.' + id] && STR[l]['line.' + id]))"),
+            "16 verdicts with labels",
+        )
+
+        # ---- 題名の場面: 何もしなくても店長がぶつかる。長押しで始まる ----
+        st = page.evaluate("__debugState()")
+        ok(st["screen"] == "title" and st["phase"] == "attract" and st["bonks"] == 0, st)
+        box = page.evaluate(
+            "(() => { const r = document.getElementById('hg-canvas').getBoundingClientRect(); return [r.width, r.height, document.documentElement.scrollWidth] })()"
+        )
+        ok(box[0] == 390 and box[1] >= 600 and box[2] == 390, box)
+        page.mouse.move(195, 585)
+        page.mouse.down()
+        page.wait_for_function("__debugState().screen === 'play'", timeout=8000)
+        ok(
+            page.evaluate("__debugState().W") >= 0.5 and page.evaluate("document.body.classList.contains('hg-playing')"),
+            "holding opens the door and starts the day",
+        )
+        page.mouse.up()
+        page.wait_for_function("__debugState().W === 0", timeout=4000)
+        ok(page.evaluate("__debugState().held") is False, "releasing closes the door")
+        # 押している最中に画面が隠れたら（着信など）、離したことにする
+        page.mouse.down()
+        page.wait_for_function("__debugState().held === true")
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        page.wait_for_function("__debugState().held === false", timeout=3000)
+        page.mouse.up()
+        page.close()
+
+        # ---- 1 日を最後まで（自動、3 倍速）→ 結果の画面 ----
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
+        site_serve.LOG.clear()
+        page.goto(url + "?autostart=1&bot=never&fast=1&season=none")
+        page.wait_for_function("typeof window.__debugState === 'function' && __debugState().screen === 'result' && __debugState().hasImage", timeout=60000)
+        st = page.evaluate("__debugState()")
+        last = st["last"]
+        ok(last["verdict"] == "kabe" and last["bonks"] >= 10 and len(last["prints"]) == min(14, last["bonks"]) and last["entered"] == 0, last)
+        # 初めての 1 日は種が固定なので、だれが遊んでも同じ 1 日になる
+        ok(last["seed"] == 1, last["seed"])
+        ok(st["shareText"].endswith(" #自動ドア手動") and str(last["bonks"]) in st["shareText"], st["shareText"])
+        q = parse_qs(urlsplit(page.get_attribute("#hg-share-x", "href")).query)
+        ok(q["text"] == [st["shareText"]] and q["url"] == ["https://games.hayaa.jp/games/auto-door?ref=share"], q)
+        card = page.evaluate("(() => { const i = document.getElementById('hg-card'); return [i.naturalWidth, i.naturalHeight] })()")
+        ok(card == [1080, 1350], card)
+        ok(page.inner_text("#ad-book-count") == "1 / 16" and page.evaluate("document.querySelectorAll('.ad-found').length") == 1, "stamp book")
+        ok(page.evaluate("document.getElementById('ad-memo').hidden") is False and len(page.inner_text("#ad-memo-text")) > 5, "manager's note")
+        ok(page.inner_text("#hg-retry") == "もう1日はたらく", "retry label")
+        # 言い回しを変える
+        before = page.inner_text("#hg-sentence")
+        ok(page.evaluate("document.getElementById('hg-vary').hidden") is False, "wording button")
+        page.click("#hg-vary")
+        after = page.inner_text("#hg-sentence")
+        ok(after != before and parse_qs(urlsplit(page.get_attribute("#hg-share-x", "href")).query)["text"] == [after + " #自動ドア手動"], [before, after])
+        # ボタンは画面の中にあり、広告の枠は（設定していないので）見えない
+        geo = page.evaluate(
+            "(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); return [r('hg-retry').bottom, r('hg-share-x').bottom, innerHeight, getComputedStyle(document.querySelector('.hg-ad')).display] })()"
+        )
+        ok(geo[0] < geo[2] - 64 and geo[1] < geo[2] - 64 and geo[3] == "none", geo)
+        page.wait_for_timeout(300)
+        names = sorted(x.split("/t/")[1].split(".gif")[0] for x in site_serve.LOG if "/t/" in x)
+        ok(names == ["end", "start"], names)
+        # 言葉を切り替えると、結果の文と画像、スタンプ帳、店長メモも切り替わる
+        for lang, word in [("en", "automatic door"), ("zh", "自動門"), ("ko", "자동문"), ("ja", "自動ドア")]:
+            # 言葉の切り替えは題名の画面にあるので、ここでは選択を直接変える
+            page.evaluate("(lang) => { const el = document.getElementById('hg-lang'); el.value = lang; el.dispatchEvent(new Event('change')) }", lang)
+            page.wait_for_function("__debugState().hasImage")
+            text = page.evaluate(
+                "[__debugState().shareText, document.getElementById('ad-memo-text').textContent, document.querySelector('.ad-found').textContent, document.documentElement.lang]"
+            )
+            ok(word.lower() in text[0].lower() and text[0].endswith("#自動ドア手動") and len(text[1]) > 5 and len(text[2]) > 0, [lang, text])
+        # もう 1 日: 2 日目は題名の場面を飛ばして始まる
+        page.click("#hg-retry")
+        st = page.evaluate("__debugState()")
+        ok(st["screen"] == "play" and st["run"] == 2 and st["phase"] == "day" and st["bonks"] == 0, st)
+        ok(page.evaluate("__debugState().seed") != 1, "the second day is shuffled")
+        page.close()
+        ok(errors == [] and external == [], [errors, external])
+        browser.close()
+
+    server.shutdown()
+    print(f"auto-door tests ok ({checks} checks)")
+
+
+if __name__ == "__main__":
+    main()
