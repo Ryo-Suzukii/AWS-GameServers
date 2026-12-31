@@ -619,7 +619,7 @@ const HG = (() => {
               }
             : {
                 sans: '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI","Meiryo",system-ui,sans-serif',
-                round: '"Hiragino Maru Gothic ProN","Arial Rounded MT Bold","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI",system-ui,sans-serif',
+                round: '"Hiragino Maru Gothic ProN","Zen Maru Gothic","Arial Rounded MT Bold","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI",system-ui,sans-serif',
                 serif: '"Hiragino Mincho ProN","Noto Serif JP","Noto Serif CJK JP","Yu Mincho",serif',
               }
       families.mono = 'ui-monospace,"SF Mono","Menlo","Consolas","Roboto Mono",monospace'

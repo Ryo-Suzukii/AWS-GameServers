@@ -70,7 +70,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-family: "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Noto Sans JP", system-ui, sans-serif;
+  font-family: "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Arial Rounded MT Bold", "Noto Sans JP", system-ui, sans-serif;
   font-weight: 800;
   font-size: 1.25rem;
   letter-spacing: 0.02em;
@@ -114,7 +114,7 @@ a {
 
 .hero h1 {
   margin: 0 0 8px;
-  font-family: "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Noto Sans JP", system-ui, sans-serif;
+  font-family: "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Arial Rounded MT Bold", "Noto Sans JP", system-ui, sans-serif;
   font-size: 1.75rem;
   line-height: 1.4;
   letter-spacing: 0.01em;

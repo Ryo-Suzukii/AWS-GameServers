@@ -7,7 +7,7 @@
   --g-line: #e4dccf;
   --g-accent: #e5472d;
   --g-accent-ink: #ffffff;
-  --g-round: "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", system-ui, sans-serif;
+  --g-round: "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Arial Rounded MT Bold", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", system-ui, sans-serif;
 }
 
 html:lang(zh-Hant) {
