@@ -72,13 +72,22 @@ const Core = (() => {
     return f
   }
 
+  // 季節の貼り紙。1 月 1 日〜15 日（日本時間）は、右の戸に「本年も手動です」を貼る。?season=newyear / ?season=none で確かめられる
+  const SEASON = (() => {
+    const asked = new URLSearchParams(location.search).get("season")
+    if (asked === "newyear") return "newyear"
+    if (asked) return ""
+    const today = HG.day.parts()
+    return today.m === 1 && today.d <= 15 ? "newyear" : ""
+  })()
+
   function strings() {
     const t = api.t
     T = {
       bonk: t("hud.bonk"), nin: t("hud.nin"), inside: t("hud.inside"), came: t("hud.came"), sensor: t("sign.sensor"),
       auto: t("sign.auto"), manual: t("sign.manual"), hold: t("hint.hold"), keep: t("hint.keep"), open: t("banner.open"),
       close: t("banner.close"), ween: t("fx.ween"), peta: t("fx.peta"), samu: t("fx.samu"), menu: t("sign.menu"),
-      judge: t("card.judge"), boss: t("tag.boss"), kounin: t("sign.kounin"), skip: t("hint.skip"),
+      judge: t("card.judge"), boss: t("tag.boss"), kounin: t("sign.kounin"), skip: t("hint.skip"), season: SEASON ? t(`sign.${SEASON}`) : "",
     }
     fontCache.clear()
   }
@@ -473,6 +482,25 @@ const Core = (() => {
         q.restore()
         q.translate(nw * 0.36, -nh / 2)
         q.rotate(0.45)
+        q.fillRect(-9, -4, 18, 8)
+        q.restore()
+      } else if (T.season) {
+        // 季節の貼り紙（小さめの紙を、テープ 1 枚で）
+        const nw = Math.min(lw - 10, w * 0.215)
+        const nh = Math.max(20, lh * 0.07)
+        q.save()
+        q.translate(lw / 2, sy + sh + 5 + nh / 2)
+        q.rotate(0.035)
+        q.fillStyle = "rgba(107,74,60,0.16)"
+        q.fillRect(-nw / 2 + 2, -nh / 2 + 3, nw, nh)
+        Art.rrect(q, -nw / 2, -nh / 2, nw, nh, 2, "#fffbea", seed + 4, 1.6)
+        q.fillStyle = "#d9523e"
+        q.textAlign = "center"
+        q.textBaseline = "middle"
+        HG.draw.fitText(q, T.season, 0, 1, nw - 8, nh * 0.6, { weight: 900, family: "round" })
+        q.fillStyle = "rgba(246,212,120,0.85)"
+        q.translate(0, -nh / 2)
+        q.rotate(-0.12)
         q.fillRect(-9, -4, 18, 8)
         q.restore()
       }
