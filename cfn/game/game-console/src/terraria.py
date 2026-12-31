@@ -17,6 +17,8 @@ LEAVE_RE = re.compile(r"^(?P<name>.+) has left\.$")
 BOOT_MARKER = "Starting the server"
 # クライアントが接続してきたときにコンソールに出る行（"<IP>:<ポート> is connecting..."）
 CONNECT_PATTERN = "is connecting"
+# サーバーが通信を不正とみなして切断したときに出る行（"<IP>:<ポート> was booted: <理由>"）
+REJECTED_PATTERN = "was booted"
 
 # .wld のセクションの並び（先頭のポインター表の順）
 SECTION_HEADER = 0

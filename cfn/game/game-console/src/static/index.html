@@ -149,6 +149,53 @@
     <pre id="log" class="log" tabindex="0">サーバーを選択してください</pre>
   </section>
 
+  <section id="audit" hidden>
+    <div class="section-head">
+      <h2>リクエストの確認</h2>
+      <div class="controls">
+        <select id="audit-range" aria-label="表示範囲">
+          <option value="24" selected>直近 24 時間</option>
+          <option value="168">直近 7 日</option>
+          <option value="720">直近 30 日</option>
+          <option value="2160">直近 90 日</option>
+        </select>
+        <label><input type="checkbox" id="audit-suspicious" checked> 不審なものだけ</label>
+        <span id="audit-updated" class="muted small-text"></span>
+      </div>
+    </div>
+    <p id="audit-summary" class="audit-summary"></p>
+    <div class="stats-grid">
+      <article class="card wide">
+        <h3>URL 別（コンソールへの HTTP リクエスト）</h3>
+        <div class="table-wrap table-scroll">
+          <table class="table audit">
+            <thead><tr><th>メソッド</th><th>URL</th><th>結果</th><th>件数</th><th>接続元</th><th>最後</th></tr></thead>
+            <tbody id="audit-urls"></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card wide">
+        <h3>最近のリクエスト</h3>
+        <div class="table-wrap table-scroll">
+          <table class="table audit">
+            <thead><tr><th>時刻</th><th>メソッド</th><th>URL</th><th>結果</th><th>接続元 IP</th><th>利用者</th><th>ブラウザーなど</th></tr></thead>
+            <tbody id="audit-recent"></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card wide">
+        <h3>ゲームサーバーへの接続元</h3>
+        <div class="table-wrap table-scroll">
+          <table class="table audit">
+            <thead><tr><th>ゲーム</th><th>接続元 IP</th><th>接続</th><th>サーバーが切断</th><th>最後</th><th>切断の理由</th></tr></thead>
+            <tbody id="audit-games"></tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+    <p class="muted small-text">「不審」は、存在しない URL へのアクセスと、未ログインでの不正な操作（結果が 400 / 403 / 405）です。ログイン済みの画面が定期的に行う読み取りは、成功している限り記録していません。ゲームサーバーの「サーバーが切断」は、ゲームの通信として正しくない接続（ポートスキャンなど）をサーバーが切った回数です。記録は 90 日間保存されます。</p>
+  </section>
+
   <section id="admin" hidden>
     <div class="section-head">
       <h2>閲覧者の管理</h2>

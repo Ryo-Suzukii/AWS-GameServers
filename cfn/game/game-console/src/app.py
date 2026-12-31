@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import access
+import audit
 import boto3
 import terraria
 from botocore.exceptions import ClientError
@@ -89,6 +90,10 @@ cloudfront = boto3.client("cloudfront")
 
 ACCESS_CACHE_SECONDS = 300
 _access_cache = {}
+REQUESTS_CACHE_SECONDS = 60
+_requests_cache = {}
+# このリクエストの記録用（route() の中で、既知の URL かどうかとログイン中の利用者を入れる）
+_request_info = {}
 
 # ゲーム内の統計に対応しているゲーム（表示名 → 集計関数）。結果は少しの間キャッシュする
 STATS_CACHE_SECONDS = 30
@@ -418,6 +423,31 @@ def terraria_stats(server):
 STATS_PROVIDERS = {"terraria": terraria_stats}
 # ゲームのログで、クライアントの接続を表す行に含まれる文字列（「アクセス」の接続試行のグラフ用）
 CONNECT_PATTERNS = {"terraria": terraria.CONNECT_PATTERN}
+REJECTED_PATTERNS = {"terraria": terraria.REJECTED_PATTERN}
+
+
+def get_request_details(hours):
+    """コンソールへのリクエストの記録と、ゲームサーバーへの接続元（管理者用）。"""
+    cached = _requests_cache.get(hours)
+    if cached and cached[0] > time.time():
+        return cached[1]
+    games = [
+        {
+            "displayName": s["displayName"],
+            "logGroup": LOG_GROUP_PREFIX + s["name"],
+            "patterns": {"connect": CONNECT_PATTERNS[s["displayName"]], "rejected": REJECTED_PATTERNS.get(s["displayName"])},
+        }
+        for s in list_servers()
+        if s["displayName"] in CONNECT_PATTERNS
+    ]
+    for game in games:
+        game["patterns"] = {k: v for k, v in game["patterns"].items() if v}
+    try:
+        data = audit.collect(hours, logs_home=logs_home, log_group=os.environ["AWS_LAMBDA_LOG_GROUP_NAME"], logs_target=logs, games=games)
+    except access.QueryTimeoutError as e:
+        raise HttpError(504, "集計に時間がかかっています。少し待ってからもう一度お試しください") from e
+    _requests_cache[hours] = (time.time() + REQUESTS_CACHE_SECONDS, data)
+    return data
 
 
 def get_access_stats(hours):
@@ -606,6 +636,15 @@ def api(method, path, event, email, role):
         if hours not in access.RANGES:
             raise HttpError(400, "hours が不正です")
         return json_response(get_access_stats(hours))
+    if route == ("GET", "/api/requests"):
+        require_admin(role)
+        try:
+            hours = int(params.get("hours", "24"))
+        except ValueError as e:
+            raise HttpError(400, "hours が不正です") from e
+        if hours not in access.RANGES:
+            raise HttpError(400, "hours が不正です")
+        return json_response(get_request_details(hours))
     if route == ("GET", "/api/stats"):
         return json_response(get_stats(params.get("server", "")))
     if route == ("GET", "/api/viewers"):
@@ -640,6 +679,7 @@ def api(method, path, event, email, role):
 def route(event):
     method = event["requestContext"]["http"]["method"]
     path = event.get("rawPath") or "/"
+    _request_info["known"] = path in KNOWN_PATHS
 
     if method == "GET" and path in STATIC_FILES:
         return static(*STATIC_FILES[path])
@@ -661,6 +701,7 @@ def route(event):
 
     email = read_session(config, get_cookies(event).get(SESSION_COOKIE, ""))
     role, request_status = get_access(email) if email else (None, "none")
+    _request_info["user"] = email
 
     if path.startswith("/api/"):
         if not email:
@@ -685,7 +726,20 @@ def route(event):
     raise HttpError(404, "Not Found")
 
 
-def handler(event, context):
+# アプリが応答する URL。これ以外へのアクセスは「存在しない URL」として記録する
+KNOWN_PATHS = {
+    "/",
+    "/auth/login",
+    "/auth/callback",
+    "/auth/logout",
+    *STATIC_FILES,
+    *(f"/api/{name}" for name in ("me", "servers", "logs", "metrics", "access", "requests", "stats", "viewers", "access/request")),
+    *(f"/api/servers/{name}" for name in ("start", "stop")),
+    *(f"/api/viewers/{name}" for name in ("add", "remove", "approve", "reject")),
+}
+
+
+def respond_to(event):
     try:
         return route(event)
     except HttpError as e:
@@ -697,3 +751,14 @@ def handler(event, context):
         if (event.get("rawPath") or "").startswith("/api/"):
             return json_response({"error": "サーバーでエラーが発生しました"}, 500)
         return {**page("message.html", title="エラー", message="サーバーでエラーが発生しました"), "statusCode": 500}
+
+
+def handler(event, context):
+    started = time.time()
+    _request_info.clear()
+    response = respond_to(event)
+    try:
+        audit.log_access(event, response, known=_request_info.get("known", False), user=_request_info.get("user"), started=started)
+    except Exception:
+        logger.exception("failed to write the access record")
+    return response

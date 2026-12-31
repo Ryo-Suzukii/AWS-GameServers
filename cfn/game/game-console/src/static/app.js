@@ -7,6 +7,7 @@ const METRICS_INTERVAL = 60000
 const STATS_INTERVAL = 60000
 const ACCESS_INTERVAL = 300000
 const ALL_HOSTS = "__all__"
+const AUDIT_INTERVAL = 300000
 const VIEWERS_INTERVAL = 60000
 const KILLS_SHOWN = 15
 const SVG_NS = "http://www.w3.org/2000/svg"
@@ -21,6 +22,7 @@ let servers = []
 let metrics = null
 let stats = null
 let accessData = null
+let auditData = null
 
 function el(tag, props = {}, children = []) {
   const node = Object.assign(document.createElement(tag), props)
@@ -391,6 +393,73 @@ async function loadAccess() {
 }
 
 // ---------------------------------------------------------------------------
+// リクエストの確認（管理者のみ）
+// ---------------------------------------------------------------------------
+function renderAudit() {
+  if (!auditData) return
+  const onlySuspicious = $("audit-suspicious").checked
+  const cell = (text, className = "") => el("td", { className, textContent: text })
+  // 不審なものは、色だけでなく記号と文字でも示す
+  const status = (row) => el("td", {}, row.suspicious ? [el("span", { className: "flag", textContent: "⚠" }), `${row.status}`] : [`${row.status}`])
+  const empty = (text, span) => el("tr", {}, [el("td", { className: "muted", colSpan: span, textContent: text })])
+  const none = onlySuspicious ? "不審なリクエストはありません" : "この期間の記録はありません"
+
+  $("audit-summary").replaceChildren(
+    "記録したリクエスト ",
+    el("strong", { textContent: auditData.total.toLocaleString() }),
+    " 件のうち、不審なもの ",
+    el("strong", { textContent: auditData.suspiciousTotal.toLocaleString() }),
+    " 件",
+  )
+
+  const urls = auditData.summary.filter((r) => !onlySuspicious || r.suspicious)
+  $("audit-urls").replaceChildren(
+    ...(urls.length
+      ? urls.map((r) =>
+          el("tr", {}, [cell(r.method), cell(r.path, "wrap"), status(r), cell(r.count.toLocaleString()), cell(`${r.ips} か所`), cell(r.last ? formatTime(r.last, true) : "-")]),
+        )
+      : [empty(none, 6)]),
+  )
+
+  const recent = auditData.recent.filter((r) => !onlySuspicious || r.suspicious)
+  $("audit-recent").replaceChildren(
+    ...(recent.length
+      ? recent.map((r) =>
+          el("tr", {}, [cell(formatTime(r.t, true)), cell(r.method), cell(r.path, "wrap"), status(r), cell(r.ip), cell(r.user || "-"), cell(r.ua || "-", "ua")]),
+        )
+      : [empty(none, 7)]),
+  )
+
+  const sources = auditData.games.flatMap((g) => g.sources.map((s) => ({ ...s, game: g.displayName, suspicious: s.rejected > 0 })))
+  const shown = sources.filter((s) => !onlySuspicious || s.suspicious)
+  $("audit-games").replaceChildren(
+    ...(shown.length
+      ? shown.map((s) =>
+          el("tr", {}, [
+            cell(s.game),
+            cell(s.ip),
+            cell(`${s.connects} 回`),
+            el("td", {}, s.rejected ? [el("span", { className: "flag", textContent: "⚠" }), `${s.rejected} 回`] : ["0 回"]),
+            cell(formatTime(s.last, true)),
+            cell(s.reasons.join(" / ") || "-", "wrap"),
+          ]),
+        )
+      : [empty(onlySuspicious ? "サーバーが切断した接続はありません" : "この期間の接続はありません", 6)]),
+  )
+  $("audit-updated").textContent = `${new Date().toLocaleTimeString()} 更新`
+}
+
+async function loadAudit() {
+  try {
+    auditData = await api(`/api/requests?hours=${$("audit-range").value}`)
+    renderAudit()
+    showError("")
+  } catch (e) {
+    showError(e.message)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ゲーム内の統計
 // ---------------------------------------------------------------------------
 function formatPlayTime(seconds) {
@@ -614,6 +683,11 @@ async function main() {
   if (me.role === "admin") {
     $("admin").hidden = false
     $("viewer-form").addEventListener("submit", addViewer)
+    $("audit").hidden = false
+    loadAudit()
+    setInterval(() => document.hidden || loadAudit(), AUDIT_INTERVAL)
+    $("audit-range").addEventListener("change", loadAudit)
+    $("audit-suspicious").addEventListener("change", renderAudit)
     await loadViewers()
     // 新しい申請に気づけるよう、定期的に読み直す
     setInterval(() => document.hidden || loadViewers(), VIEWERS_INTERVAL)

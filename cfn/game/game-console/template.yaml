@@ -143,7 +143,10 @@ Resources:
             # 「アクセス」のグラフ用: DNS の問い合わせログの集計と、CloudFront のリクエスト数
             - Effect: Allow
               Action: logs:StartQuery
-              Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/route53/${ZoneName}:*
+              Resource:
+                - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/route53/${ZoneName}:*
+                # この関数自身のログ（リクエストの記録を集計する）。関数名は <スタック名>-ConsoleFunction-<ランダム>
+                - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-ConsoleFunction-*:*
             - Effect: Allow
               Action:
                 - logs:GetQueryResults
@@ -163,7 +166,8 @@ Resources:
     DeletionPolicy: Delete
     Properties:
       LogGroupName: !Sub /aws/lambda/${ConsoleFunction}
-      RetentionInDays: 30
+      # リクエストの記録（不正なアクセスの確認用）もここに入るので、DNS の問い合わせログと同じ 90 日残す
+      RetentionInDays: 90
 
   # 関数 URL は CloudFront のこのディストリビューションからだけ呼べる
   ConsoleFunctionUrlPermission:
