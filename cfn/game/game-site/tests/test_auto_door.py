@@ -151,6 +151,17 @@ def main():
         )
         ok(carry[0][0] == "ana" and carry[0][2] is True, carry)
         ok(carry[1][0] == "kabe" and carry[2][0] == "kabe", carry)
+        # 題名の場面を放っておいて人が並んだあとに始め、開店してすぐ離して何もしない日: 並んでいた人は来店に数えず、その日の客も入れない
+        queue = page.evaluate(
+            """(() => { const a = Sim.create({ seed: 1, attract: true }); for (let i = 0; i < 1440; i++) Sim.step(a, 1 / 120)
+              const queued = a.visitors.filter((v) => v.kind === "queue").length
+              Sim.setHeld(a, true); let n = 0; while (!a.begun && n++ < 240) Sim.step(a, 1 / 120)
+              const d = Sim.create({ seed: 1, first: true, from: a }); Sim.setHeld(d, false)
+              while (d.phase === "day") Sim.step(d, 1 / 120)
+              for (let i = 0; i < 480; i++) Sim.step(d, 1 / 120)
+              const r = Sim.result(d); return [queued, a.begun, r.verdict, r.entered, r.bonks, r.pinches] })()"""
+        )
+        ok(queue == [3, True, "kabe", 0, 12, 0], queue)
         # 連打（1 秒に 5 回）の 1 日は「回転ドア」。開きっぱなしに近くなるが「穴」にはしない
         mash = page.evaluate(
             """(() => { const out = []; for (const seed of [1, 2, 3]) { const d = Sim.create({ seed, first: seed === 1 }); let n = 0
