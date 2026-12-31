@@ -4,7 +4,9 @@
 // ゲームごとのコードは、遊ぶ場面（core）と結果の画像（card）と文言（strings）だけを書けばよい。
 //
 //   HG.shell({ core, card, strings })
-//     core.setup(canvas, api)        最初に 1 回。api.finish(result) を呼ぶと結果の画面に移る
+//     core.setup(canvas, api)        最初に 1 回。api.finish(result) を呼ぶと結果の画面に移る。
+//                                    api.begin() を呼ぶと、ボタンを押したのと同じように遊び始める
+//                                    （題名の画面で canvas を直接さわって始めるゲーム用）
 //     core.start({ seed, run })      遊び始める（seed が同じなら同じ展開になるようにする）
 //     core.resize()                  画面の大きさが変わった（任意）
 //     core.setLang(lang)             言葉が変わった（任意）
@@ -257,7 +259,7 @@ HG.shell = (game) => {
 
   // ---- 準備 ----
   applyStrings()
-  core.setup(el.canvas, { finish, toast, t })
+  core.setup(el.canvas, { finish, begin: () => start(), toast, t })
   HG.viewport.onResize(() => {
     if (core.resize) core.resize()
   })

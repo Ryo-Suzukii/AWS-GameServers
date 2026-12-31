@@ -35,6 +35,13 @@ body {
   gap: 14px;
   padding: calc(var(--hg-top) + 56px) 24px calc(var(--hg-bottom) + 96px);
   text-align: center;
+  /* 下の canvas を直接さわって始めるゲームのために、題名の文字は指を通す（ボタンとリンクは押せる） */
+  pointer-events: none;
+}
+
+.hg-title button,
+.hg-title a {
+  pointer-events: auto;
 }
 
 .hg-title-name {
