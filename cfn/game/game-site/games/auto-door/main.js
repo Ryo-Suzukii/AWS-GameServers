@@ -21,6 +21,39 @@
     count.textContent = `${n} / ${Sim.VERDICTS.length}`
   }
 
+  // 店長メモ: 結果の下に 1 行だけ出す、次の日に試したくなるひとこと。
+  // まだ見つけていない判定につながるものを先に出し、3 日に 1 回はコツを出す。同じものを 2 回続けては出さない
+  const memoBox = document.getElementById("ad-memo")
+  const memoText = document.getElementById("ad-memo-text")
+  const MEMO_GOALS = [
+    [0, "kabe"],
+    [1, "ana"],
+    [4, "hato"],
+    [2, "kaiten"],
+    [3, "hanbiraki"],
+    [5, "reitouko"],
+    [11, "honmono"],
+  ]
+  const MEMO_TIPS = [6, 7, 8, 9, 10]
+  let memoId = -1
+
+  function showMemo() {
+    memoBox.hidden = memoId < 0
+    memoText.textContent = memoId < 0 ? "" : HG.i18n.t(`memo.${memoId}`)
+  }
+
+  function pickMemo(result) {
+    const found = HG.store.get("stamps", []) || []
+    const days = (Number(HG.store.get("days", 0)) || 0) + 1
+    const last = Number(HG.store.get("memo", -1))
+    const goals = MEMO_GOALS.filter(([id, verdict]) => id !== last && !found.includes(verdict)).map(([id]) => id)
+    const tips = MEMO_TIPS.filter((id) => id !== last)
+    memoId = goals.length && days % 3 !== 0 ? goals[0] : HG.rng(result.seed).pick(tips)
+    HG.store.set("days", days)
+    HG.store.set("memo", memoId)
+    showMemo()
+  }
+
   const core = {
     setup(canvas, api) {
       Core.setup(canvas, {
@@ -30,6 +63,7 @@
           fresh = found.includes(result.verdict) ? "" : result.verdict
           if (fresh) HG.store.set("stamps", found.concat(result.verdict))
           book()
+          pickMemo(result)
           api.finish(result)
         },
       })
@@ -39,6 +73,7 @@
     setLang(lang) {
       Core.setLang(lang)
       book()
+      showMemo()
     },
     debug: () => Core.debug(),
   }

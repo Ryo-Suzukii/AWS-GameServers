@@ -431,13 +431,73 @@ const Card = (() => {
 
   const HOLE = { "yaya-ana": 1, "hobo-ana": 1, reizouko: 1, reitouko: 1, ana: 1 }
 
-  function sentence(r, lang) {
-    const values = { n: r.bonks, t: r.temp, stamp: stampLabel(r, lang).replace(/\n/g, lang === "ja" ? "" : " ") }
-    if (r.bonks === 0) return s(lang, "say.c", values)
+  // 投稿の文。0 番はその日の結果にいちばん合う決まり文句、1 番からは「その日に本当に起きたこと」をひとこと添えたもの。
+  // 同じ激突の人数でも、人によって違う文になるようにする
+  function sentenceValues(r, lang) {
+    return {
+      n: r.bonks,
+      t: r.temp,
+      p: r.pigeons,
+      k: r.awkward,
+      w: Math.round(r.waited),
+      g: r.gaveUp,
+      c: r.pinches,
+      people: lang === "en" ? (r.bonks === 1 ? "1 person" : `${r.bonks} people`) : r.bonks,
+      stamp: stampLabel(r, lang).replace(/\n/g, lang === "ja" ? "" : " "),
+    }
+  }
+
+  // ふつうの判定（めずらしくないもの）。このときだけ、判定の名前よりハトの話を先に出す
+  const PLAIN = { shudou: 1, "hobo-jidou": 1, "yaya-kabe": 1, "hobo-kabe": 1 }
+
+  function mainSentence(r, lang, values) {
     if (r.verdict === "kabe") return s(lang, "say.d", values)
     if (HOLE[r.verdict]) return s(lang, "say.e", values)
-    if (r.pigeons > 0) return s(lang, "say.b", values)
-    return s(lang, "say.a", values)
+    if (r.verdict === "honmono") return s(lang, "say.c", values)
+    if (r.pigeons > 0 && PLAIN[r.verdict]) return s(lang, "say.b", values)
+    return s(lang, r.bonks === 0 ? "say.a0" : "say.a", values)
+  }
+
+  // その日に起きたことから作れる「ひとこと」の一覧（起きていないことは言わない）
+  function clauses(r) {
+    const f = r.flags || []
+    const list = []
+    if (f.includes("kounin")) list.push("kounin")
+    if (f.includes("runner-print")) list.push("runner")
+    if (r.pigeons > 1) list.push("pigeons")
+    else if (r.pigeons === 1) list.push("pigeon")
+    if (r.waited >= 3) list.push("granny")
+    if (r.awkward > 1) list.push("awks")
+    else if (r.awkward === 1) list.push("awk")
+    if (f.includes("mirror-used")) list.push("mirror")
+    if (f.includes("boxes")) list.push("boxes")
+    if (r.pinches > 0) list.push("pinch")
+    if (r.gaveUp > 0) list.push("gaveup")
+    if (r.temp < 10) list.push("cold")
+    list.push("stamp", "ignored")
+    return list
+  }
+
+  function sentences(r, lang) {
+    const values = sentenceValues(r, lang)
+    const first = mainSentence(r, lang, values)
+    const base = s(lang, r.bonks === 0 ? "say.base0" : "say.base", values)
+    const out = [first]
+    for (const id of clauses(r)) {
+      const text = base + s(lang, "say.sep") + s(lang, `say.x.${id}`, values)
+      if (!out.includes(text)) out.push(text)
+      if (out.length >= 6) break
+    }
+    return out
+  }
+
+  function sentence(r, lang, n) {
+    const list = sentences(r, lang)
+    return list[(n || 0) % list.length]
+  }
+
+  function sentenceCount(r, lang) {
+    return sentences(r, lang).length
   }
 
   // 結果ごとのシェア用ページがあるときだけ、その code（判定の id）を返す
@@ -446,5 +506,5 @@ const Card = (() => {
     return codes.includes(r.verdict) ? r.verdict : ""
   }
 
-  return { render, sentence, code }
+  return { render, sentence, sentenceCount, code }
 })()

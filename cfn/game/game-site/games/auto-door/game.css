@@ -131,3 +131,31 @@ html:lang(en) .hg-title-pitch {
     animation: none;
   }
 }
+
+/* 店長メモ: 結果の下に出す、付箋のような 1 行 */
+.ad-memo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0 0 18px;
+  padding: 11px 14px;
+  border: 2px solid var(--g-ink);
+  border-radius: 14px;
+  background: #fff6c9;
+  color: var(--g-ink);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  transform: rotate(-0.6deg);
+}
+
+.ad-memo[hidden] {
+  display: none;
+}
+
+.ad-memo b {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--g-accent);
+}
