@@ -44,12 +44,12 @@
 
   function pickMemo(result) {
     const found = HG.store.get("stamps", []) || []
-    const days = (Number(HG.store.get("days", 0)) || 0) + 1
+    // 働いた日数は core.js が数えている（ここに来た時点で、きょうの分も入っている）
+    const days = Number(HG.store.get("days", 0)) || 1
     const last = Number(HG.store.get("memo", -1))
     const goals = MEMO_GOALS.filter(([id, verdict]) => id !== last && !found.includes(verdict)).map(([id]) => id)
     const tips = MEMO_TIPS.filter((id) => id !== last)
     memoId = goals.length && days % 3 !== 0 ? goals[0] : HG.rng(result.seed).pick(tips)
-    HG.store.set("days", days)
     HG.store.set("memo", memoId)
     showMemo()
   }

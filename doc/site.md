@@ -112,7 +112,8 @@ cd cfn/game/game-site
 | `test_functions.js` | CloudFront Functions（URL の読み替え、親ドメインからの転送）。テンプレートのコードを取り出して動かす | `node` |
 | `test_kit.py` / `test_shell.py` | 共通部品と画面の流れを、スマホの大きさのブラウザで確かめる | Python 版の Playwright と Chromium |
 | `playtest.js` | ゲームをスマホの大きさのブラウザで動かし、操作を再生して録画と画面写真を残す | Node 版の Playwright |
-| `render_cards.js` | ゲームが描くカード用の画像（`og.png` など）を PNG に書き出す | Node 版の Playwright |
+| `make_og.py` | X のカードと一覧に出す画像（`static/og.png`、1200x630）を、ゲームの実際の画面の 1 コマと題名から作る | Python 版の Playwright |
+| `record_clip.py` | 告知用の動画を、時計を止めて 1 コマずつ進めながら録る（`clips/<game>.json` が操作の台本） | Python 版の Playwright と `ffmpeg` |
 | `site_serve.py` | CloudFront と同じ URL の読み替えをする、手元の確認用サーバー（`python3 tests/site_serve.py dist`） | `python3` だけ |
 
 ```sh
