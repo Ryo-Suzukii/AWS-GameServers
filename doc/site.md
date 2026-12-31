@@ -111,21 +111,59 @@ cd cfn/game/game-site
 
 ## 共通部品（kit）
 
-`kit/kit.js` と `kit/kit.css` は、ゲームのページに埋め込んで使う。X などのアプリ内ブラウザで開かれる前提で、端末ごとの差を吸収する。
+`kit/` のファイルは、ゲームのページに埋め込んで使う。X などのアプリ内ブラウザで開かれる前提で、端末ごとの差を吸収する。
+
+| ファイル | 内容 |
+| --- | --- |
+| `kit.js` / `kit.css` | 土台（画面の大きさ、入力、ループ、乱数、保存、音、シェア、広告の枠、計測） |
+| `shell.js` / `shell.css` | 画面の流れ（題名 → 遊ぶ → 結果 → シェア）。ゲームは「遊ぶ場面」と「結果の画像」と「文言」だけを書けばよい |
 
 ```html
 <head>
 {{> game_head}}
 <link rel="stylesheet" href="../../kit/kit.css">
+<link rel="stylesheet" href="../../kit/shell.css">
 <link rel="stylesheet" href="game.css">
 </head>
 <body>
-<div class="hg-stage"><canvas id="canvas"></canvas></div>
+<div class="hg-stage" id="hg-stage">
+  <canvas id="hg-canvas"></canvas>
+  <section class="hg-title" id="hg-title">
+    <h1 class="hg-title-name">{{game.title}}</h1>
+    <p class="hg-title-pitch" data-i18n="pitch">ひとことの説明</p>
+    <button class="hg-btn hg-btn-big" id="hg-start" type="button" data-i18n="hg.start">あそぶ</button>
+  </section>
+  {{> game_tools}}
+</div>
+{{> game_result}}
+<div class="hg-below" id="hg-below">
+  <!-- 遊び方などの文章。結果の画面ではこの下に広告の枠を置く -->
+  <div class="hg-ad" data-placement="result" data-size="320x100" hidden></div>
+</div>
 <script type="application/json" id="hg-config">{{{config_json}}}</script>
 <script src="../../kit/kit.js"></script>
+<script src="../../kit/shell.js"></script>
 <script src="game.js"></script>
 </body>
 ```
+
+`game.js` の最後で `HG.shell({ core, card, strings })` を呼ぶ。
+
+| 渡すもの | 内容 |
+| --- | --- |
+| `core.setup(canvas, api)` | 最初に 1 回呼ばれる。遊び終わったら `api.finish(result)` を呼ぶ（`result` は JSON にできる値） |
+| `core.start({ seed, run })` | 遊び始める。`seed` が同じなら同じ展開になるようにする |
+| `core.resize()` / `core.setLang(lang)` / `core.debug()` | 任意。画面の大きさや言葉が変わったとき、自動テスト用の状態 |
+| `card.render(result, { lang })` | 結果の画像（縦 1080x1350）を描いた canvas を返す |
+| `card.sentence(result, lang)` | 投稿に使う 1 文（ハッシュタグと URL は shell が付ける） |
+| `card.code(result)` | 任意。結果ごとのシェア用ページの `code` |
+| `strings` | `{ ja: { キー: 文 }, en: {...} }`。HTML の `data-i18n="キー"` の要素に入る |
+
+色と書体は、ゲームの CSS で `--g-bg` / `--g-ink` / `--g-accent` などの変数を上書きして変える（`shell.css` の先頭を参照）。
+
+URL に付けられる指定（確認用）: `?lang=en`（言葉）、`?seed=123`（1 回目の展開を固定）、`?autostart=1`（題名の画面を飛ばす）。
+
+`kit.js` の部品:
 
 | 部品 | 内容 |
 | --- | --- |
@@ -166,12 +204,13 @@ cd cfn/game/game-site
     | `thumbnail` | 一覧と X のカードに使う画像（1200x630）。`static/` からの相対パス |
     | `order` | 一覧での並び順（小さいほど上。省略すると 100） |
     | `langs` | 対応する言葉（例 `["ja", "en", "zh"]`。先頭が既定） |
-    | `events` | 回数を数える出来事の名前（省略すると `start` / `end` / `share`） |
+    | `events` | 回数を数える出来事の名前。shell を使うなら `["start", "end", "retry", "share-x", "share-image", "share-copy", "share-save"]` |
     | `share.hashtag` | 投稿に付けるハッシュタグ（# は付けない） |
     | `share.quote_url` | 告知の投稿の URL（`https://x.com/<アカウント>/status/<番号>`）。設定すると、遊んだ人の投稿がその投稿の引用になる（次の節） |
     | `share.pages` | 結果ごとのシェア用ページ。`code`（URL の一部）、`title`、`image`（`static/` からの相対パス）、任意で `description` / `lang` |
 
-3. `index.html`（と CSS / JS）を書く。上の「共通部品」の形にすると、`{{> game_head}}` が題名や X のカード用のタグを入れる
+3. `index.html`（と CSS / JS）を書く。上の「共通部品」の形にすると、`{{> game_head}}` が題名や X のカード用のタグを入れ、
+   `shell.js` が結果の画面とシェアのボタンを受け持つ
 4. `python3 build.py` で確かめ、`main` にマージする
 
 ### シェアのしくみ
@@ -255,8 +294,14 @@ cd cfn/root/root-apex-redirect
 
 ## 回数の計測
 
-外部の解析サービスは使っていない。ゲームの中の出来事（開始、終了、シェア）が起きたときに、
+外部の解析サービスは使っていない。ゲームの中の出来事が起きたときに、
 このサイト自身の 1x1 の画像（`/games/<game>/t/<event>.gif`）を読み込み、その回数を数える。Cookie は使わない。
+
+| event | 数えるもの |
+| --- | --- |
+| `start` / `retry` | 遊び始めた回数（ページを開いて最初の 1 回 / 2 回目以降）。合計が遊ばれた回数 |
+| `end` | 最後まで遊んだ回数 |
+| `share-x` / `share-image` / `share-copy` / `share-save` | X でポスト / 画像でシェア / 文をコピー / 画像を保存 が押された回数 |
 
 - AWS コンソールの CloudFront → ディストリビューション →「レポートと分析」の人気オブジェクトのレポートで、画像ごとのリクエスト数が見られる
   （例: `/games/<game>/t/start.gif` のリクエスト数 = 遊び始めた回数）

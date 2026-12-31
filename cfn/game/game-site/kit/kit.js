@@ -245,8 +245,18 @@ const HG = (() => {
         active = null
         if (up) up(point(e), e)
       }
-      el.addEventListener("pointerup", end)
-      el.addEventListener("pointercancel", end)
+      // 指が el の外で離れても、押しっぱなしの扱いが残らないよう、画面全体でも受ける（電話の着信などでの中断も「離した」とみなす）
+      for (const target of [el, window]) {
+        target.addEventListener("pointerup", end)
+        target.addEventListener("pointercancel", end)
+      }
+      el.addEventListener("lostpointercapture", end)
+      window.addEventListener("blur", () => {
+        if (active === null) return
+        const id = active
+        active = null
+        if (up) up({ x: 0, y: 0, id, time: performance.now() }, null)
+      })
     },
   }
 
@@ -266,7 +276,8 @@ const HG = (() => {
       const dt = Math.min((now - last) / 1000, maxFrame)
       last = now
       acc += dt
-      while (acc >= step) {
+      // update の中で stop() されたら、残りの刻みは進めない
+      while (acc >= step && running) {
         update(step)
         acc -= step
       }
@@ -342,7 +353,7 @@ const HG = (() => {
     number(date = new Date()) {
       return Math.floor((date.getTime() + JST_OFFSET) / 86400000)
     },
-    // 日本時間の日付 { y, m, d, w }（w は 0 = 日曜）
+    // 日本時間の日付と時刻 { y, m, d, w, h, min }（w は 0 = 日曜）
     parts(date = new Date()) {
       const t = new Date(date.getTime() + JST_OFFSET)
       return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), w: t.getUTCDay(), h: t.getUTCHours(), min: t.getUTCMinutes() }
@@ -485,7 +496,13 @@ const HG = (() => {
     if (count > 50) return
     const ref = params.get("ref")
     const query = `v=${encodeURIComponent(config.build || "")}${ref ? `&ref=${encodeURIComponent(ref.slice(0, 24))}` : ""}&r=${Math.random().toString(36).slice(2, 10)}`
-    new Image().src = `${config.gamePath}/t/${event}.gif?${query}`
+    const url = `${config.gamePath}/t/${event}.gif?${query}`
+    // 直後に別のページへ移っても届くよう、keepalive を付ける（使えないブラウザでは画像として読む）
+    try {
+      fetch(url, { keepalive: true, cache: "no-store" }).catch(() => {})
+    } catch {
+      new Image().src = url
+    }
   }
 
   // ---------------------------------------------------------------------------
