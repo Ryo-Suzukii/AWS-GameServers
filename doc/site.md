@@ -52,6 +52,7 @@
 cfn/game/game-site
 ├── template.yaml        ... S3 / CloudFront / 証明書 / DNS
 ├── deploy.sh            ... ビルド → スタックのデプロイ → S3 へ同期 → キャッシュの消去
+├── tests/               ... 手元で動かすテストと道具
 ├── build.py             ... dist/ を組み立てる（Python の標準ライブラリだけで動く）
 ├── site.json            ... サイト全体の設定（サイト名、運営者、広告）
 ├── kit/                 ... ゲームが共通で使う部品（kit.js / kit.css）
@@ -100,6 +101,25 @@ cd cfn/game/game-site
 - 初回は、証明書の発行と CloudFront の作成に 10 分ほどかかる
 - `game-dns` のスタック（`games.hayaa.jp` のホストゾーン）が先に必要
 - 前提として `aws` と `python3`（3.9 以降）が要る
+
+## テスト
+
+`cfn/game/game-site/tests/` に、手元で動かすテストと道具がある（GitHub Actions では動かしていない）。
+
+| ファイル | 内容 | 必要なもの |
+| --- | --- | --- |
+| `test_build.py` | ビルド（埋め込み、エスケープ、広告の設定、シェア用ページ、失敗するべき入力） | `python3` だけ |
+| `test_functions.js` | CloudFront Functions（URL の読み替え、親ドメインからの転送）。テンプレートのコードを取り出して動かす | `node` |
+| `test_kit.py` / `test_shell.py` | 共通部品と画面の流れを、スマホの大きさのブラウザで確かめる | Python 版の Playwright と Chromium |
+| `playtest.js` | ゲームをスマホの大きさのブラウザで動かし、操作を再生して録画と画面写真を残す | Node 版の Playwright |
+| `render_cards.js` | ゲームが描くカード用の画像（`og.png` など）を PNG に書き出す | Node 版の Playwright |
+| `site_serve.py` | CloudFront と同じ URL の読み替えをする、手元の確認用サーバー（`python3 tests/site_serve.py dist`） | `python3` だけ |
+
+```sh
+cd cfn/game/game-site
+python3 tests/test_build.py && node tests/test_functions.js
+python3 tests/test_kit.py && python3 tests/test_shell.py   # Chromium の場所は環境変数 CHROMIUM_PATH で指定できる
+```
 
 ## サイトの設定（site.json）
 
