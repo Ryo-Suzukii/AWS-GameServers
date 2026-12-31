@@ -105,6 +105,7 @@ function publish_site() {
         --delete \
         --exclude "assets/*" \
         --exclude "*/assets/*" \
+        --exclude ".hg-dist" \
         --cache-control "public, max-age=300" \
         --region "${DeployRegion:?}" \
         --profile "${Profile:?}" \

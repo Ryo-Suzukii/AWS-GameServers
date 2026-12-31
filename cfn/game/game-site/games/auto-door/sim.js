@@ -87,6 +87,8 @@ const Sim = (() => {
       // 店長を入れるための長押しは、開店前の出来事。指を離すまでは、その日の「押した回数」「押した時間」に入れない
       d.carry = d.held
       d.shield = d.held
+      // 「ウィーン」は題名の場面でもう出ているので、その日のうちにもう一度は出さない
+      d.firstOpen = from.firstOpen
     }
     if (o.attract) {
       const v = spawn(d, { kind: "manager", a: 0, b: 0, x0: -0.1, xc: -0.36, dir: 1, dur: 1.6, appear: 0, at: 1.6 })

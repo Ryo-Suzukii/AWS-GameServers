@@ -29,7 +29,7 @@ const HG = (() => {
     // アプリ内ブラウザ（X、LINE、Instagram、Facebook）。判定できないアプリもあるので、壊れていると分かっている機能を隠す用途にだけ使う
     inApp: /Twitter|Line\/|Instagram|FBAN|FBAV/i.test(ua),
     // iPhone の X アプリの中。ファイルの保存ができず、画面の下の端に投稿のボタンの帯が重なる
-    xIos: /Twitter for iPhone/i.test(ua),
+    xIos: /Twitter for (iPhone|iPad)/i.test(ua),
     reducedMotion: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
   }
 
@@ -522,7 +522,7 @@ const HG = (() => {
       const url = `${config.gamePath}/t/${event}.gif?${query}`
       // 直後に別のページへ移っても届くよう、keepalive を付ける（使えないブラウザでは画像として読む）
       try {
-        fetch(url, { keepalive: true, cache: "no-store" }).catch(() => {})
+        fetch(url, { keepalive: true, cache: "no-store", credentials: "omit" }).catch(() => {})
       } catch {
         new Image().src = url
       }
@@ -614,9 +614,9 @@ const HG = (() => {
       area.remove()
       return ok
     },
-    // ファイルとして保存できる見込みがあるか（iPhone の X アプリの中では、保存されずに画像が開くだけになる）
+    // ファイルとして保存できる見込みがあるか（iPhone のアプリ内ブラウザ（X、LINE、Instagram など）では、保存されずに画像が開くだけになる）
     canDownload() {
-      return !env.xIos
+      return !(env.ios && env.inApp)
     },
     // ファイルとして保存する。アプリ内ブラウザでは保存できないことがあるので、呼ぶ側は長押しで保存できる画像（<img>）も見せること
     download(blob, filename) {
@@ -777,12 +777,13 @@ const HG = (() => {
       frame.addEventListener("load", () => {
         fit()
         for (const ms of AD_CHECKS) setTimeout(fit, ms)
-        setTimeout(() => {
-          const h = inner()
-          if (h >= 10) frame.style.height = `${h}px`
-          else if (h >= 0) el.hidden = true
-        }, 10000)
       })
+      // 広告のページそのものが読み込めなかった場合（広告を止める機能や通信の失敗）も含めて、何も出ていなければ枠を消す
+      setTimeout(() => {
+        const h = inner()
+        if (h >= 10) frame.style.height = `${h}px`
+        else el.hidden = true
+      }, 10000)
       el.appendChild(frame)
     }
 

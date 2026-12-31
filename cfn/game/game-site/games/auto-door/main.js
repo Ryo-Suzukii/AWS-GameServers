@@ -2,8 +2,8 @@
 
 // 判定スタンプ帳（見つけた判定をこの端末に覚えておく。消えても遊べる）と、ゲームの起動
 ;(() => {
-  const grid = document.getElementById("ad-book-grid")
-  const count = document.getElementById("ad-book-count")
+  const grid = document.getElementById("door-book-grid")
+  const count = document.getElementById("door-book-count")
   let fresh = ""
 
   function book() {
@@ -13,7 +13,7 @@
     for (const id of Sim.VERDICTS) {
       const cell = document.createElement("div")
       const has = found.includes(id)
-      cell.className = `ad-stamp${has ? " ad-found" : ""}${has && id === fresh ? " ad-new" : ""}`
+      cell.className = `door-stamp${has ? " is-found" : ""}${has && id === fresh ? " is-new" : ""}`
       cell.textContent = has ? HG.i18n.t(`stamp.${id}`) : "？"
       grid.appendChild(cell)
       if (has) n++
@@ -23,8 +23,8 @@
 
   // 店長メモ: 結果の下に 1 行だけ出す、次の日に試したくなるひとこと。
   // まだ見つけていない判定につながるものを先に出し、3 日に 1 回はコツを出す。同じものを 2 回続けては出さない
-  const memoBox = document.getElementById("ad-memo")
-  const memoText = document.getElementById("ad-memo-text")
+  const memoBox = document.getElementById("door-memo")
+  const memoText = document.getElementById("door-memo-text")
   const MEMO_GOALS = [
     [0, "kabe"],
     [1, "ana"],
@@ -59,11 +59,18 @@
       Core.setup(canvas, {
         ...api,
         finish(result) {
-          const found = HG.store.get("stamps", []) || []
-          fresh = found.includes(result.verdict) ? "" : result.verdict
-          if (fresh) HG.store.set("stamps", found.concat(result.verdict))
+          // 自動で遊んだ回（?bot=）は、スタンプ帳にも店長メモにも残さない
+          if (!result.auto) {
+            const found = HG.store.get("stamps", []) || []
+            fresh = found.includes(result.verdict) ? "" : result.verdict
+            if (fresh) HG.store.set("stamps", found.concat(result.verdict))
+            pickMemo(result)
+          } else {
+            fresh = ""
+            memoId = -1
+            showMemo()
+          }
           book()
-          pickMemo(result)
           api.finish(result)
         },
       })
@@ -78,6 +85,11 @@
     debug: () => Core.debug(),
   }
 
-  HG.shell({ core, card: Card, strings: STR })
+  const shell = HG.shell({ core, card: Card, strings: STR })
   book()
+  // X の投稿画面から戻ってきて結果が出し直されたときは、店長メモも出し直す
+  if (shell.screen === "result") {
+    memoId = Number(HG.store.get("memo", -1))
+    showMemo()
+  }
 })()

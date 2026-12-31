@@ -130,7 +130,7 @@ def main():
         '<meta property="og:image" content="https://games.hayaa.jp/games/demo/og.png">' in game_html and 'og:image:width" content="1200"' in game_html,
         "og image",
     )
-    ok(not (dist / ".hg-dist").exists() and not (dist / "ad").exists(), "no build marker and no ad pages in the output")
+    ok((dist / ".hg-dist").is_file() and not (dist / "ad").exists(), "the build marker is kept and there are no ad pages")
     for event in ("start", "end", "share"):
         data = (dist / f"games/demo/t/{event}.gif").read_bytes()
         ok(data[:6] == b"GIF89a" and len(data) == 43, "pixel gif")
@@ -179,7 +179,10 @@ def main():
     ok('<meta name="google-adsense-account" content="ca-pub-1234567890123456">' in index, "adsense meta")
     privacy = (dist / "privacy/index.html").read_text(encoding="utf-8")
     ok(
-        "Google AdSense" in privacy and "現在、このサイトに広告は掲載していません" not in privacy and "adssettings.google.com" in privacy,
+        "「Google AdSense」を利用しています" in privacy
+        and "掲載を準備しています" not in privacy
+        and "現在、このサイトに広告は掲載していません" not in privacy
+        and "adssettings.google.com" in privacy,
         "privacy with adsense",
     )
     about = (dist / "about/index.html").read_text(encoding="utf-8")
@@ -190,6 +193,15 @@ def main():
     run([sys.executable, "build.py", "--dist", str(dist)], work)
     index = (dist / "index.html").read_text(encoding="utf-8")
     ok("google-adsense-account" in index and (dist / "ads.txt").exists(), "review mode keeps the tag and ads.txt")
+    # 審査中は「広告は掲載していない。AdSense を準備している」と書く（「利用しています」と食い違わないこと）
+    privacy = (dist / "privacy/index.html").read_text(encoding="utf-8")
+    ok(
+        "現在、このサイトに広告は掲載していません。</p>" in privacy
+        and "掲載を準備しています" in privacy
+        and "「Google AdSense」を利用しています" not in privacy
+        and "掲載を始めるときは" not in privacy,
+        "privacy in review mode",
+    )
 
     # ---- その他の広告サービス ----
     work = make_site(
@@ -216,6 +228,20 @@ def main():
     cfg = json.loads(game_html.split('id="hg-config">')[1].split("</script>")[0])
     ok(cfg["ads"] == {"provider": "custom", "adsense_client": "", "adsense_slots": {}, "custom_slots": ["result"]} and "customAd" not in game_html, cfg["ads"])
     ok("/ad/" not in (dist / "sitemap.xml").read_text(encoding="utf-8"), "ad pages are not in the sitemap")
+    ok('<base target="_top">' in ad_page, "links in the ad page open in the whole tab")
+    # ほかのサービスで配信しながら AdSense の審査を待っている状態: 配信中のサービスと、準備中の AdSense を書き分ける
+    work = make_site(
+        tmp, ads={"provider": "custom", "custom_name": "テスト広告", "custom_html": {"result": "<b>x</b>"}, "adsense_client": "ca-pub-1234567890123456"}
+    )
+    run([sys.executable, "build.py", "--dist", str(dist)], work)
+    privacy = (dist / "privacy/index.html").read_text(encoding="utf-8")
+    ok(
+        "「テスト広告」を利用しています" in privacy
+        and "掲載を準備しています" in privacy
+        and "「Google AdSense」を利用しています" not in privacy
+        and "現在、このサイトに広告は掲載していません" not in privacy,
+        "privacy with a live service and AdSense pending",
+    )
 
     # ---- 失敗するべき入力 ----
     for ads, message in [
@@ -247,6 +273,36 @@ def main():
     game["events"] = ["Bad Event"]
     (work / "games/demo/game.json").write_text(json.dumps(game), encoding="utf-8")
     ok("bad event name" in run([sys.executable, "build.py", "--dist", str(tmp / "bad")], work, expect=1), "bad event")
+
+    # 広告（や審査用のタグ）を有効にするには、運営者と連絡先が要る
+    for ads in (
+        {"provider": "none", "adsense_client": "ca-pub-1234567890123456"},
+        {"provider": "custom", "custom_name": "x", "custom_html": {"result": "<b>x</b>"}},
+    ):
+        for missing in ("operator", "contact_url"):
+            work = make_site(tmp, ads=ads)
+            site = json.loads((work / "site.json").read_text(encoding="utf-8"))
+            site[missing] = ""
+            if missing == "contact_url":
+                site["contact_label"] = ""
+            (work / "site.json").write_text(json.dumps(site, ensure_ascii=False), encoding="utf-8")
+            ok(
+                "operator and contact_url are required" in run([sys.executable, "build.py", "--dist", str(tmp / "bad")], work, expect=1),
+                [ads["provider"], missing],
+            )
+
+    # ad- や ads- で始まる名前は、広告を止める機能に消されるので、ゲームでは使わせない（hg-ad や data-ad-… は別）
+    for name, text in [
+        ("demo.css", ".ad-new{color:red}\n"),
+        ("demo.js", DEMO_JS + 'document.body.className = "ads-box"\n'),
+        ("index.html", DEMO_INDEX.replace("<body>", '<body><div id="ad-book"></div>')),
+    ]:
+        work = make_site(tmp)
+        (work / "games/demo" / name).write_text(text, encoding="utf-8")
+        ok("is hidden by ad blockers" in run([sys.executable, "build.py", "--dist", str(tmp / "bad")], work, expect=1), name)
+    work = make_site(tmp)
+    (work / "games/demo/demo.css").write_text(".hg-ad{margin:0}[data-ad-status]{margin:0}.load-ad{x:1}.bad-name{x:1}\n", encoding="utf-8")
+    run([sys.executable, "build.py", "--dist", str(dist)], work)
 
     # サムネイル: 名前の間違いは失敗にする。指定が無ければサイトの画像を使う
     work = make_site(tmp)
@@ -344,7 +400,16 @@ def main():
     ok((half / ".hg-dist").is_file(), "marker of an unfinished build")
     work = make_site(tmp)
     run([sys.executable, "build.py", "--dist", str(half)], work)
-    ok((half / "index.html").is_file() and not (half / ".hg-dist").exists(), "rebuilt over an unfinished build")
+    ok((half / "index.html").is_file() and (half / ".hg-dist").is_file(), "rebuilt over an unfinished build")
+    # sitemap.xml や robots.txt があっても、目印が無ければ別のサイトのフォルダーかもしれないので消さない
+    blog = tmp / "blog"
+    blog.mkdir()
+    for name in ("sitemap.xml", "robots.txt", "index.html"):
+        (blog / name).write_text("mine", encoding="utf-8")
+    ok(
+        "refusing to delete" in run([sys.executable, "build.py", "--dist", str(blog)], work, expect=1) and (blog / "index.html").read_text() == "mine",
+        "another site's folder survives",
+    )
 
     # --domain: 指定したホスト名で URL を作る
     work = make_site(tmp)

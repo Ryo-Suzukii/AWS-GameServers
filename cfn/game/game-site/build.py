@@ -194,6 +194,9 @@ def load_site(domain):
     # 手元の古い Python でも動くよう、datetime.UTC（3.11 以降）ではなく timezone.utc を使う
     site["year"] = str(datetime.now(timezone.utc).year)  # noqa: UP017
     site["ads"] = load_ads(site.get("ads") or {})
+    # 広告の審査では、運営者と連絡先の記載が見られる。プライバシーポリシーの問い合わせ先にもなる
+    if (site["ads"]["enabled"] or site["ads"]["adsense_client"]) and not (site["operator"] and site["contact_url"]):
+        raise BuildError("site.json: operator and contact_url are required before ads (or the AdSense review tag) are enabled")
     return site
 
 
@@ -221,6 +224,9 @@ def load_ads(ads):
     return {
         "provider": provider,
         "enabled": provider != "none",
+        # プライバシーポリシーの文面用: AdSense で配信中か、審査中（ID だけ入れてある）か
+        "adsense_live": provider == "adsense",
+        "adsense_pending": bool(client) and provider != "adsense",
         # 審査用のタグは、広告を出す前（provider が none のあいだ）でも入れられるよう、ID があれば有効にする
         "adsense_client": client,
         "adsense_slots": ads.get("adsense_slots") or {},
@@ -364,6 +370,7 @@ PIXEL_GIF = bytes.fromhex("47494638396101000100800000000000ffffff21f904010000000
 def build_game(game, site, dist):
     src = ROOT / "games" / game["id"]
     out_dir = dist / "games" / game["id"]
+    check_names(game["id"])
     copy_tree(src / "static", out_dir)
     # サムネイルは X のカードと一覧に出る画像。名前を間違えると、画像の無いカードが X に 1 週間ほど残ってしまう
     thumbnail = game.get("thumbnail") or ""
@@ -441,6 +448,7 @@ AD_PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<base target="_top">
 <title>ad</title>
 <style>html,body{margin:0;padding:0;overflow:hidden;background:transparent;text-align:center}#ad{display:inline-block;max-width:100%;vertical-align:top}</style>
 </head>
@@ -499,6 +507,26 @@ def check_output(dist):
 DIST_MARKER = ".hg-dist"
 
 
+AD_NAME_RE = re.compile(r"(?<![A-Za-z0-9_-])ads?-[a-z]")
+
+
+def check_names(game_id):
+    """ゲームの HTML / CSS / JS に、ad- や ads- で始まる名前（class や id）が無いことを確かめる。
+
+    広告を止める機能（EasyList など）は、そういう名前の要素を広告とみなして消す。実際に ad-new という class が消されたことがある。
+    """
+    src = ROOT / "games" / game_id
+    for path in sorted(src.iterdir()):
+        if path.suffix not in (".html", ".css", ".js"):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+            found = AD_NAME_RE.search(line)
+            if found:
+                raise BuildError(
+                    f"games/{game_id}/{path.name}:{number}: a name starting with {found.group(0)[:-1]} is hidden by ad blockers; use another prefix"
+                )
+
+
 def check_sources():
     """ソースにシンボリックリンクがあれば止める（リンク先のファイル、たとえば認証情報が公開されてしまうのを防ぐ）。"""
     for name in ("games", "web", "kit"):
@@ -516,10 +544,11 @@ def prepare_dist(dist):
     if dist.exists():
         if not dist.is_dir():
             raise BuildError(f"{dist} is not a directory")
-        # 前のビルドの出力は、作りかけの目印か、最後に書く sitemap.xml と robots.txt で見分ける
-        looks_built = (dist / DIST_MARKER).is_file() or ((dist / "sitemap.xml").is_file() and (dist / "robots.txt").is_file())
-        if any(dist.iterdir()) and not looks_built:
-            raise BuildError(f"refusing to delete {dist}: it is not a previous build output")
+        # 前のビルドの出力は、ビルドが置く目印のファイルで見分ける（sitemap.xml などは、ほかのサイトのフォルダーにもあるので使わない）
+        if any(dist.iterdir()) and not (dist / DIST_MARKER).is_file():
+            raise BuildError(
+                f"refusing to delete {dist}: it has no {DIST_MARKER} file, so it is not a previous build output (remove it yourself or choose another directory)"
+            )
         shutil.rmtree(dist)
     dist.mkdir(parents=True)
     write(dist / DIST_MARKER, "")
@@ -536,7 +565,6 @@ def build(dist, domain, only=""):
     build_site_pages(site, games, dist)
     build_ad_pages(site, dist)
     build_meta_files(site, games, dist)
-    (dist / DIST_MARKER).unlink()
     check_output(dist)
     if not (dist / "index.html").is_file() or not (dist / "404.html").is_file():
         raise BuildError("web/index.html and web/404.html are required")

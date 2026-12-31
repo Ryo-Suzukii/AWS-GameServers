@@ -165,6 +165,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result' && __debugState().hasImage")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         st = page.evaluate("__debugState()")
         ok(st["last"] == {"taps": 3, "seed": 77} and st["shareText"] == "3回さわりました。 #シェルデモ", st)
         ok(
@@ -226,7 +227,11 @@ def main():
         # 文のコピー
         page.click("#hg-share-copy")
         page.wait_for_function("document.getElementById('hg-toast').classList.contains('hg-show')")
-        ok(page.inner_text("#hg-toast") == "文をコピーしました" and page.evaluate("navigator.clipboard.readText()") == "3回さわりました。 #シェルデモ", "copy")
+        ok(
+            page.inner_text("#hg-toast") == "文をコピーしました"
+            and page.evaluate("navigator.clipboard.readText()") == "3回さわりました。 #シェルデモ\nhttps://games.hayaa.jp/games/shelldemo?ref=copy",
+            "copy carries the game URL",
+        )
 
         # 計測
         page.wait_for_timeout(300)
@@ -241,6 +246,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result' && __debugState().hasImage")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         page.wait_for_timeout(300)
         names = sorted(x.split("/t/")[1].split(".gif")[0] for x in site_serve.LOG if "/t/" in x)
         ok(names == ["end", "retry"], names)
@@ -249,6 +255,7 @@ def main():
         page.goto(f"{base}/about")
         page.go_back()
         page.wait_for_function("typeof window.__debugState === 'function' && __debugState().screen === 'result'")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         ok(page.evaluate("__debugState().last.taps") == 3, "result restored after back")
         stored = page.evaluate("JSON.parse(sessionStorage.getItem('hg:shelldemo:last'))")
         ok(stored["r"]["taps"] == 3 and stored["b"] == page.evaluate("HG.config.build"), stored)
@@ -289,7 +296,23 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result' && __debugState().hasImage")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         ok(errors2 == [] and page.evaluate("__debugState().last.taps") == 3, errors2)
+        page.close()
+
+        # 結果の画面が出た直後のタップは受けない（遊びの最後のタップが、ちょうど下に出てきたボタンを押してしまわないように）
+        page = ctx.new_page()
+        page.goto(f"{base}/games/shelldemo?autostart=1")
+        page.wait_for_function("typeof window.__debugState === 'function' && __debugState().screen === 'play'")
+        for _ in range(3):
+            page.mouse.click(195, 400)
+        early = page.evaluate(
+            "(() => { document.getElementById('hg-retry').click(); document.getElementById('hg-share-copy').click(); return [__debugState().screen, __debugState().run] })()"
+        )
+        ok(early == ["result", 1], early)
+        page.wait_for_timeout(500)
+        page.click("#hg-retry")
+        ok(page.evaluate("[__debugState().screen, __debugState().run]") == ["play", 2], "retry works after the guard time")
         page.close()
 
         # ?autostart=1
@@ -300,6 +323,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result'")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         ok(page.evaluate("__debugState().shareText") == "I touched it 3 times. #シェルデモ" and page.inner_text("#hg-retry") == "Again", "english result")
         ok(page.evaluate("document.getElementById('hg-vary').hidden") is True, "no vary button with a single wording")
         page.close()
@@ -346,6 +370,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 300)
         page.wait_for_function("__debugState().screen === 'result'")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         ok(page.get_attribute("#hg-share-x", "target") is None and page.evaluate("document.getElementById('hg-share-save').hidden") is True, "X iPhone viewer")
         boxes = page.evaluate("['hg-retry','hg-share-x'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().bottom))")
         ok(all(b <= 664 - 64 for b in boxes), f"buttons clear the docked bar on a short viewport: {boxes}")
@@ -363,6 +388,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result'")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         q = parse_qs(urlsplit(page.get_attribute("#hg-share-x", "href")).query)
         ok(q["url"] == ["https://x.com/example_dev/status/2012345678901234567"], q)
         ctx.close()
@@ -384,6 +410,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result'")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         page.wait_for_timeout(200)
         ok(
             len(requested) == 1
@@ -394,6 +421,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result' && __debugState().run === 2")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         ok(len(requested) == 1 and page.evaluate("document.querySelectorAll('ins').length") == 1, "the ad is not reloaded on the next result")
         ctx.close()
         server.shutdown()
@@ -421,6 +449,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result' && __debugState().hasImage")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         page.wait_for_function(
             "(() => { const f = document.querySelector('.hg-ad iframe'); return f && f.contentDocument && f.contentDocument.getElementById('cx') })()"
         )
@@ -431,6 +460,7 @@ def main():
         for _ in range(3):
             page.mouse.click(195, 400)
         page.wait_for_function("__debugState().screen === 'result' && __debugState().run === 2")
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         ok(page.evaluate("document.querySelectorAll('iframe').length") == 1, "the ad frame is not reloaded on the next result")
         ctx.close()
         browser.close()

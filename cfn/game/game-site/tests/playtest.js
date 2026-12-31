@@ -106,9 +106,13 @@ async function main() {
 
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] })
   const ctx = await browser.newContext(context)
-  await ctx.route("https://**", (route) => {
-    blocked.push(route.request().url())
-    route.abort()
+  // このサーバー以外への通信は、すべて止めて記録する（ゲームは外部に通信しない決まり）。
+  // 以前は "https://**" という書き方で止めていたが、それでは 1 件も引っかからなかったので、すべての通信を見て判定する
+  await ctx.route("**/*", (route) => {
+    const url = route.request().url()
+    if (url.startsWith(base) || url.startsWith("data:") || url.startsWith("blob:")) return route.continue()
+    blocked.push(url)
+    return route.abort()
   })
   const page = await ctx.newPage()
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`))

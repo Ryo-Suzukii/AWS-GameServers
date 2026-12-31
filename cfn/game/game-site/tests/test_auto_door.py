@@ -110,8 +110,8 @@ def main():
         page.goto(url + "?season=none")
         page.wait_for_function("typeof window.__debugState === 'function'")
         diff = page.evaluate(
-            """(() => { const out = []; // 英語だけの差し込み（{people}・{only} は {n} の、{mon} は {m} の言い換え）は、同じものとして比べる
-            const ph = (t) => [...new Set((t.match(/\\{\\w+\\}/g) || []).map((x) => (x === "{people}" || x === "{only}" ? "{n}" : x === "{mon}" ? "{m}" : x)))].sort().join()
+            """(() => { const out = []; // 英語だけの差し込み（{people}・{only} は {n} の、{mon} は {m} の、{times} は {c} の言い換え）は、同じものとして比べる
+            const ph = (t) => [...new Set((t.match(/\\{\\w+\\}/g) || []).map((x) => (x === "{people}" || x === "{only}" ? "{n}" : x === "{mon}" ? "{m}" : x === "{times}" ? "{c}" : x)))].sort().join()
             for (const lang of Object.keys(STR)) for (const key of Object.keys(STR.ja)) {
               if (!(key in STR[lang])) out.push([lang, key, "missing"])
               else if (ph(STR[lang][key]) !== ph(STR.ja[key])) out.push([lang, key, "placeholders"])
@@ -172,16 +172,49 @@ def main():
         page.mouse.up()
         page.close()
 
-        # ---- 1 日を最後まで（自動、3 倍速）→ 結果の画面 ----
+        # ---- 自動で遊ぶ指定（?bot=）: 記録にも回数にも残さない。画面にさわれば、そこからは自分で操作できる ----
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
         site_serve.LOG.clear()
         page.goto(url + "?autostart=1&bot=never&fast=1&season=none")
         page.wait_for_function("typeof window.__debugState === 'function' && __debugState().screen === 'result' && __debugState().hasImage", timeout=60000)
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
+        auto = page.evaluate(
+            "[__debugState().last.auto, __debugState().last.verdict, document.getElementById('door-book-count').textContent, document.getElementById('door-memo').hidden, JSON.stringify(localStorage)]"
+        )
+        ok(auto[:4] == [True, "kabe", "0 / 16", True] and "stamps" not in auto[4] and "days" not in auto[4], auto)
+        ok(not any("/t/" in x for x in site_serve.LOG), site_serve.LOG)
+        page.close()
+        page = ctx.new_page()
+        page.goto(url + "?autostart=1&bot=always&season=none")
+        page.wait_for_function("typeof window.__debugState === 'function' && __debugState().W === 1")
+        page.mouse.move(195, 585)
+        page.mouse.down()
+        page.mouse.up()
+        page.wait_for_function("__debugState().W === 0", timeout=4000)
+        ok(page.evaluate("__debugState().held") is False, "a touch takes control back from the bot")
+        page.close()
+
+        # ---- 人が遊ぶ 1 日（何も押さない。時計を早送りする）→ 結果の画面 ----
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
+        site_serve.LOG.clear()
+        page.clock.install(time=0)
+        page.clock.pause_at(1000)
+        page.goto(url + "?autostart=1&season=none", wait_until="load")
+        for _ in range(10):
+            page.clock.run_for(5000)
+        page.clock.resume()
+        page.wait_for_function("typeof window.__debugState === 'function' && __debugState().screen === 'result' && __debugState().hasImage", timeout=60000)
+        page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
         st = page.evaluate("__debugState()")
         last = st["last"]
-        ok(last["verdict"] == "kabe" and last["bonks"] >= 10 and len(last["prints"]) == min(14, last["bonks"]) and last["entered"] == 0, last)
+        ok(
+            last["verdict"] == "kabe" and last["bonks"] >= 10 and len(last["prints"]) == min(14, last["bonks"]) and last["entered"] == 0 and "auto" not in last,
+            last,
+        )
         # 初めての 1 日は種が固定なので、だれが遊んでも同じ 1 日になる
         ok(last["seed"] == 1, last["seed"])
         ok(st["shareText"].endswith(" #自動ドア手動") and str(last["bonks"]) in st["shareText"], st["shareText"])
@@ -189,8 +222,8 @@ def main():
         ok(q["text"] == [st["shareText"]] and q["url"] == ["https://games.hayaa.jp/games/auto-door?ref=share"], q)
         card = page.evaluate("(() => { const i = document.getElementById('hg-card'); return [i.naturalWidth, i.naturalHeight] })()")
         ok(card == [1080, 1350], card)
-        ok(page.inner_text("#ad-book-count") == "1 / 16" and page.evaluate("document.querySelectorAll('.ad-found').length") == 1, "stamp book")
-        ok(page.evaluate("document.getElementById('ad-memo').hidden") is False and len(page.inner_text("#ad-memo-text")) > 5, "manager's note")
+        ok(page.inner_text("#door-book-count") == "1 / 16" and page.evaluate("document.querySelectorAll('.is-found').length") == 1, "stamp book")
+        ok(page.evaluate("document.getElementById('door-memo').hidden") is False and len(page.inner_text("#door-memo-text")) > 5, "manager's note")
         ok(page.inner_text("#hg-retry") == "もう1日はたらく", "retry label")
         # 言い回しを変える
         before = page.inner_text("#hg-sentence")
@@ -212,7 +245,7 @@ def main():
             page.evaluate("(lang) => { const el = document.getElementById('hg-lang'); el.value = lang; el.dispatchEvent(new Event('change')) }", lang)
             page.wait_for_function("__debugState().hasImage")
             text = page.evaluate(
-                "[__debugState().shareText, document.getElementById('ad-memo-text').textContent, document.querySelector('.ad-found').textContent, document.documentElement.lang]"
+                "[__debugState().shareText, document.getElementById('door-memo-text').textContent, document.querySelector('.is-found').textContent, document.documentElement.lang]"
             )
             ok(word.lower() in text[0].lower() and text[0].endswith("#自動ドア手動") and len(text[1]) > 5 and len(text[2]) > 0, [lang, text])
         # もう 1 日: 2 日目は題名の場面を飛ばして始まる
@@ -233,6 +266,7 @@ def main():
     site["ads"].update(
         {"provider": "custom", "custom_name": "テスト広告", "custom_html": {"result": '<div id="cx" style="width:320px;height:100px;background:#ccc">AD</div>'}}
     )
+    site.update({"operator": "テスト運営者", "contact_url": "https://x.com/example", "contact_label": "X (@example)"})
     (work / "site.json").write_text(json.dumps(site, ensure_ascii=False), encoding="utf-8")
     subprocess.run([sys.executable, "build.py", "--dist", str(tmp / "dist2"), "--only", GAME], cwd=work, check=True, capture_output=True)
     server = site_serve.start(tmp / "dist2")
@@ -249,6 +283,7 @@ def main():
             page.wait_for_timeout(1500)
             ok(page.evaluate("document.querySelectorAll('iframe').length") == 0, "no ad while playing")
             page.wait_for_function("__debugState().screen === 'result' && __debugState().hasImage", timeout=60000)
+            page.wait_for_timeout(500)  # 結果の画面は、出た直後のタップを受けない
             page.wait_for_function(
                 "(() => { const f = document.querySelector('.hg-ad iframe'); return f && f.contentDocument && f.contentDocument.getElementById('cx') })()"
             )

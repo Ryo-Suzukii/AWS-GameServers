@@ -203,6 +203,11 @@ body.hg-playing .hg-title {
   display: none;
 }
 
+/* 遊んでいる間は、遊ぶ場面のほかは何も出さない（下に続く説明や広告、あとから差し込まれたものも含む） */
+body.hg-playing > :not(#hg-stage):not(#hg-toast) {
+  display: none !important;
+}
+
 /* ---- 結果の画面（ふつうのページとして縦に流す。下に説明と広告が続く） ---- */
 .hg-result {
   position: relative;
@@ -272,12 +277,31 @@ body.hg-playing .hg-title {
   cursor: pointer;
 }
 
+/* 大きなボタン 2 つは、幅のせまいスマホでも 1 行に並べる（2 行になると、下のボタンが X のバーに隠れる） */
 .hg-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: 12px;
   margin: 14px 0 12px;
+}
+
+.hg-actions .hg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+@media (max-width: 380px) {
+  .hg-actions {
+    gap: 8px;
+  }
+
+  .hg-actions .hg-btn {
+    font-size: 0.9375rem;
+  }
 }
 
 .hg-actions-sub {
@@ -327,6 +351,9 @@ body.hg-playing .hg-title {
 
 .hg-below .hg-ad {
   margin: 30px auto 6px;
+  margin-left: -20px;
+  margin-right: -20px;
+  width: auto;
 }
 
 .hg-foot {

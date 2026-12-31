@@ -35,10 +35,11 @@ HG.shell = (game) => {
       "hg.copy": "文をコピー",
       "hg.save": "画像を保存",
       "hg.hint": "画像は長押しでも保存できます",
+      "hg.hintIos": "「画像でシェア」を押すと、文がコピーされます。投稿に貼り付けてください",
       "hg.copied": "文をコピーしました",
       "hg.copiedPaste": "文をコピーしました。投稿に貼り付けてください",
       "hg.copyFailed": "コピーできませんでした",
-      "hg.saved": "画像を保存しました",
+      "hg.saved": "保存を始めました。保存されないときは、画像を長押ししてください",
       "hg.wait": "画像を作っています",
       "hg.sound": "音",
       "hg.vary": "ひとことを変える",
@@ -51,10 +52,11 @@ HG.shell = (game) => {
       "hg.copy": "Copy text",
       "hg.save": "Save image",
       "hg.hint": "Long-press the image to save it",
+      "hg.hintIos": "Share image also copies the text. Paste it into your post",
       "hg.copied": "Text copied",
       "hg.copiedPaste": "Text copied. Paste it into your post",
       "hg.copyFailed": "Could not copy",
-      "hg.saved": "Image saved",
+      "hg.saved": "Saving started. If nothing is saved, long-press the image",
       "hg.wait": "Making the image",
       "hg.sound": "Sound",
       "hg.vary": "Change the wording",
@@ -67,10 +69,11 @@ HG.shell = (game) => {
       "hg.copy": "複製文字",
       "hg.save": "儲存圖片",
       "hg.hint": "長按圖片也可以儲存",
+      "hg.hintIos": "按「分享圖片」會同時複製文字，請貼到貼文中",
       "hg.copied": "已複製文字",
       "hg.copiedPaste": "已複製文字，請貼到貼文中",
       "hg.copyFailed": "無法複製",
-      "hg.saved": "已儲存圖片",
+      "hg.saved": "已開始儲存。如果沒有儲存，請長按圖片",
       "hg.wait": "正在製作圖片",
       "hg.sound": "聲音",
       "hg.vary": "換一句",
@@ -83,10 +86,11 @@ HG.shell = (game) => {
       "hg.copy": "문구 복사",
       "hg.save": "이미지 저장",
       "hg.hint": "이미지를 길게 눌러도 저장할 수 있어요",
+      "hg.hintIos": "'이미지 공유'를 누르면 문구가 복사돼요. 게시물에 붙여 넣어 주세요",
       "hg.copied": "문구를 복사했어요",
       "hg.copiedPaste": "문구를 복사했어요. 게시물에 붙여 넣어 주세요",
       "hg.copyFailed": "복사하지 못했어요",
-      "hg.saved": "이미지를 저장했어요",
+      "hg.saved": "저장을 시작했어요. 저장되지 않으면 이미지를 길게 눌러 주세요",
       "hg.wait": "이미지를 만드는 중이에요",
       "hg.sound": "소리",
       "hg.vary": "문구 바꾸기",
@@ -114,6 +118,7 @@ HG.shell = (game) => {
     copy: $("hg-share-copy"),
     save: $("hg-share-save"),
     toast: $("hg-toast"),
+    hint: $("hg-hint"),
     vary: $("hg-vary"),
     sound: $("hg-sound"),
     lang: $("hg-lang"),
@@ -125,6 +130,8 @@ HG.shell = (game) => {
   let blob = null
   let blobUrl = ""
   let shareText = ""
+  let copyText = ""
+  let shownAt = 0
   let variant = 0
   let renderToken = 0
   let toastTimer = 0
@@ -153,6 +160,8 @@ HG.shell = (game) => {
     el.sentence.textContent = sentence
     el.card.alt = sentence
     HG.share.bind(el.shareX, { text: shareText, url: HG.share.targetUrl(card.code ? card.code(last) : "") })
+    // 画像を付けて自分で投稿する人のために、コピーする文にはゲームの URL も入れる（X の投稿画面を開くリンクには、URL を別に渡している）
+    copyText = `${shareText}\n${HG.share.pageUrl("", { ref: "copy" })}`
     if (el.vary) el.vary.hidden = count < 2
   }
 
@@ -162,6 +171,8 @@ HG.shell = (game) => {
     renderSentence()
     el.shareImage.hidden = !HG.share.canShareFiles()
     el.save.hidden = !HG.share.canDownload()
+    // iPhone では共有メニューに画像だけを渡すので、文は貼り付けてもらう。押す前に分かるように書いておく
+    if (el.hint) el.hint.textContent = t(HG.env.ios && !el.shareImage.hidden ? "hg.hintIos" : "hg.hint")
     // 画像は、ボタンが押される前に作っておく（押されてから作ると、共有メニューを開く権利が切れる）
     const token = ++renderToken
     blob = null
@@ -181,6 +192,7 @@ HG.shell = (game) => {
 
   const showResult = (animate) => {
     screen = "result"
+    shownAt = performance.now()
     doc.body.classList.remove("hg-playing")
     el.stage.hidden = true
     el.result.hidden = false
@@ -221,6 +233,17 @@ HG.shell = (game) => {
   }
 
   // ---- 操作 ----
+  // 結果の画面が出た直後（0.45 秒）のタップは受けない。遊びの最後のタップが、ちょうど下に出てきたボタンを押してしまうのを防ぐ
+  el.result.addEventListener(
+    "click",
+    (e) => {
+      if (performance.now() - shownAt < 450) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    },
+    true,
+  )
   el.start.addEventListener("click", start)
   el.retry.addEventListener("click", start)
 
@@ -235,16 +258,19 @@ HG.shell = (game) => {
 
   el.copy.addEventListener("click", () => {
     HG.track("share-copy")
-    HG.share.copyText(shareText).then((ok) => toast(t(ok ? "hg.copied" : "hg.copyFailed")))
+    HG.share.copyText(copyText).then((ok) => toast(t(ok ? "hg.copied" : "hg.copyFailed")))
   })
 
   el.shareImage.addEventListener("click", () => {
     if (!blob) return toast(t("hg.wait"))
     HG.track("share-image")
-    // iPhone では画像だけを渡すので、文はコピーしておいて貼り付けてもらう
-    HG.share.copyText(shareText)
-    HG.share.image(blob, `${gameId}.png`, shareText).then((status) => {
-      if (status === "shared" && HG.env.ios) toast(t("hg.copiedPaste"))
+    // iPhone では画像だけを渡すので、文はコピーしておいて貼り付けてもらう（コピーできたときだけ、そう知らせる）
+    let copied = false
+    HG.share.copyText(copyText).then((ok) => {
+      copied = ok
+    })
+    HG.share.image(blob, `${gameId}.png`, copyText).then((status) => {
+      if (status === "shared" && HG.env.ios && copied) toast(t("hg.copiedPaste"))
     })
   })
 
@@ -290,7 +316,7 @@ HG.shell = (game) => {
   })
 
   // 自動テスト用
-  window.__debugState = () => ({ screen, run, lang: HG.i18n.lang, last, shareText, hasImage: !!blob, ...(core.debug ? core.debug() : {}) })
+  window.__debugState = () => ({ screen, run, lang: HG.i18n.lang, last, shareText, copyText, hasImage: !!blob, ...(core.debug ? core.debug() : {}) })
 
   // X の投稿画面から「戻る」で帰ってきたときは、さっきの結果をもう一度見せる
   const navigation = performance.getEntriesByType && performance.getEntriesByType("navigation")[0]

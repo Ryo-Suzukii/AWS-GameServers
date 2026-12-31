@@ -19,7 +19,9 @@ const Core = (() => {
   const params = new URLSearchParams(location.search)
   const BOT = params.get("bot") || ""
   const FIRST_SEED = 1
-  const FAST = params.get("fast") === "1" ? 3 : 1
+  const FAST = BOT && params.get("fast") === "1" ? 3 : 1
+  // 自動で遊んだ回は、遊んだ回数にも、スタンプ帳にも数えない
+  if (BOT && HG.config.game) HG.config.game.events = []
   const still = HG.env.reducedMotion
 
   let canvas, g, api, loop, stage
@@ -625,7 +627,11 @@ const Core = (() => {
       if (on && run > 1 && closeT > 0.5) closeT = Math.max(closeT, 9)
       return
     }
-    if (BOT && day.phase === "day") return
+    // 自動で遊んでいる最中でも、画面にさわったら、そこからは自分で操作できる（細工したリンクで操作を奪われないように）
+    if (day.bot && day.phase === "day") {
+      if (!on) return
+      day.bot = ""
+    }
     if (!on && day.phase === "attract" && !day.begun && day.now - day.pressAt < 0.3) hintKeep = true
     Sim.setHeld(day, on, soft)
   }
@@ -742,7 +748,7 @@ const Core = (() => {
         stampOn = false
         lastTag = -1
         banner = { text: T.close, t: 0, dur: 1.1 }
-        cap = capNext = null
+        if (!(kouninT >= 0 && kouninT < 1.5)) cap = capNext = null
         sfx("chime")
         break
       case "kounin":
@@ -914,7 +920,8 @@ const Core = (() => {
     if (finished) return
     finished = true
     const result = Sim.result(day)
-    HG.store.set("days", (HG.store.get("days", 0) || 0) + 1)
+    if (BOT) result.auto = true
+    else HG.store.set("days", (HG.store.get("days", 0) || 0) + 1)
     loop.stop()
     api.finish(result)
   }
@@ -1193,11 +1200,11 @@ const Core = (() => {
       case "inside": {
         // 入った人が入口の前に長く立つと、うしろで起きた激突が見えない。最初の一歩を大きく、1 秒足らずで横へ抜ける
         const lane = v.id % 3
-        const p = clamp((st - lane * 0.1) / 0.95, 0, 1)
+        const p = clamp(st / 0.95, 0, 1)
         const e = 1 - (1 - p) * (1 - p)
         P.view = 1
         P.dir = 1
-        P.ph = v.age * 10
+        P.ph = v.age * 10 + v.id * 1.7
         P.amp = 1
         x = L.cx + v.x * L.FW + L.w * 0.95 * e
         y = L.gy + L.h * (0.035 + 0.012 * lane) + L.h * 0.05 * Math.min(1, p * 2.5)
@@ -1489,6 +1496,24 @@ const Core = (() => {
     }
   }
 
+  // 自動で遊んでいる間の目印（確かめるための指定 ?bot= を付けて開いたとき）
+  function drawAuto(d) {
+    if (!d.bot || d.phase !== "day") return
+    const fs = L.fs
+    g.font = F(11 * fs, 900)
+    const text = "AUTO"
+    const bw = g.measureText(text).width + 16 * fs
+    const x = L.w - bw - 12
+    const y = L.h - 30 * fs - 64
+    g.fillStyle = "rgba(91,64,52,0.82)"
+    Art.rrectPath(g, x, y, bw, 20 * fs, 10 * fs, 901)
+    g.fill()
+    g.fillStyle = "#fffaf0"
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.fillText(text, x + bw / 2, y + 10 * fs + 0.5)
+  }
+
   function drawHud(d) {
     if (hudIn <= 0) return
     const { hud, fs } = L
@@ -1716,14 +1741,14 @@ const Core = (() => {
     for (const p of d.extras) {
       if (p.k !== "manager" || d.now - p.born < 0.7) continue
       tagPos(p, off, d.extras, 0)
-      if (PT.x < L.fx0 + 16 || PT.x > L.fx1 - 16) continue
+      g.font = F(10.5 * L.fs, 800)
+      const bw = g.measureText(T.boss).width + 12
+      if (PT.x - bw / 2 < L.fx0 + 4 || PT.x + bw / 2 > L.fx1 - 4) continue
       const k = backOut((d.now - p.born - 0.7) / 0.25)
       g.save()
       g.translate(PT.x + shx, PT.y - L.HF * 0.1)
       g.scale(k, k)
       g.rotate(-0.1)
-      g.font = F(10.5 * L.fs, 800)
-      const bw = g.measureText(T.boss).width + 12
       Art.style(0.8, 2, INK)
       Art.rrect(g, -bw / 2, -9 * L.fs, bw, 18 * L.fs, 5, "#fffaf0", 610)
       g.fillStyle = INK
@@ -1819,6 +1844,7 @@ const Core = (() => {
 
     // ---- 文字と操作の手がかり ----
     drawHud(d)
+    drawAuto(d)
     bubble(T.ween, cx, gt + 14 * L.fs + 20 * L.u, ween, 1.3, 0)
     if (mgr.mode === "counter") bubble(mgr.say, L.mx + L.mh * 0.62, L.my - L.mh * 0.82, mgr.sayT, 1.1, 1)
     drawCaption()

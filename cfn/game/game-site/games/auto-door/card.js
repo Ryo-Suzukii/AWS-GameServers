@@ -366,6 +366,21 @@ const Card = (() => {
 
     photo(g, r, lang)
 
+    // 自動で遊んだ回（確かめるための指定 ?bot=）の結果には、印を付ける
+    if (r.auto) {
+      g.save()
+      g.font = font(30, 900)
+      g.textAlign = "center"
+      g.textBaseline = "middle"
+      const aw = g.measureText("AUTO").width + 36
+      g.fillStyle = "rgba(43,33,28,0.86)"
+      Art.rrectPath(g, 1024 - aw - 4, 176, aw, 48, 24, 902)
+      g.fill()
+      g.fillStyle = "#fffaf0"
+      g.fillText("AUTO", 1024 - aw / 2 - 4, 201)
+      g.restore()
+    }
+
     // 激突の数と判定
     g.textAlign = "left"
     g.textBaseline = "alphabetic"
@@ -392,7 +407,14 @@ const Card = (() => {
     if (r.pigeons) facts.push(s(lang, "card.pigeon", { n: r.pigeons }))
     g.fillStyle = INK
     g.textBaseline = "middle"
-    HG.draw.fitText(g, facts.join(s(lang, "card.sep")), 56, 1128, 650, 30, { weight: 700, family: "round", min: 16 })
+    const sep = s(lang, "card.sep")
+    if (facts.length <= 3) HG.draw.fitText(g, facts.join(sep), 56, 1128, 650, 30, { weight: 700, family: "round", min: 20 })
+    else {
+      // 4 つ以上あるときは 2 行に分ける（1 行に詰めると、スマホでは読めない大きさになる）
+      const cut = Math.ceil(facts.length / 2)
+      HG.draw.fitText(g, facts.slice(0, cut).join(sep), 56, 1110, 650, 28, { weight: 700, family: "round", min: 20 })
+      HG.draw.fitText(g, facts.slice(cut).join(sep), 56, 1146, 650, 28, { weight: 700, family: "round", min: 20 })
+    }
 
     // お客様の声
     const [voice, by] = voiceText(r, lang)
@@ -450,6 +472,7 @@ const Card = (() => {
       // 英語は、人数で言い方が変わる（1 person / 2 people、0 人のときは Nobody）
       people: lang === "en" ? (r.bonks === 1 ? "1 person" : `${r.bonks} people`) : r.bonks,
       only: lang === "en" ? (r.bonks === 0 ? "Nobody" : r.bonks === 1 ? "Only 1 person" : `Only ${r.bonks} people`) : r.bonks,
+      times: lang === "en" ? (r.pinches === 1 ? "once" : r.pinches === 2 ? "twice" : `${r.pinches} times`) : r.pinches,
       stamp: stampLabel(r, lang).replace(/\n(?=[（(])/g, s(lang, "stamp.joinParen")).replace(/\n/g, s(lang, "stamp.join")),
     }
   }
@@ -495,6 +518,8 @@ const Card = (() => {
     const base = s(lang, r.bonks === 0 ? "say.base0" : "say.base", values)
     const out = [first]
     for (const id of clauses(r)) {
+      // 最初の文がもう判定を言っているときは、判定のひとことは出さない
+      if (id === "stamp" && first.includes(values.stamp)) continue
       const text = base + s(lang, "say.sep") + s(lang, `say.x.${id}`, values)
       if (!out.includes(text)) out.push(text)
       if (out.length >= 6) break
