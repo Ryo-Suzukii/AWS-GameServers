@@ -1,0 +1,126 @@
+/* 自動ドア（手動）: 絵本ふう。あたたかい茶色の線と、パステルの色 */
+:root {
+  --g-bg: #fff3e0;
+  --g-ink: #5b4034;
+  --g-sub: #8a6f60;
+  --g-card: #fffaf0;
+  --g-line: #efdcc2;
+  --g-accent: #d9523e;
+  --g-accent-ink: #ffffff;
+}
+
+.hg-stage {
+  background: #fff3e0;
+}
+
+/* 題名は左上に小さく置く。画面そのものがゲームなので、じゃまをしない */
+.hg-title {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 1px;
+  padding: calc(var(--hg-top) + 7px) 14px 0;
+  text-align: left;
+}
+
+.hg-title-name {
+  max-width: calc(100% - 150px);
+  font-size: 1.3125rem;
+  line-height: 1.25;
+  color: var(--g-ink);
+}
+
+.hg-title-pitch {
+  max-width: calc(100% - 150px);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+html:lang(en) .hg-title-name {
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+html:lang(en) .hg-title-pitch {
+  font-size: 0.6875rem;
+}
+
+.hg-tool,
+.hg-lang {
+  border-color: var(--g-ink);
+  background: var(--g-card);
+}
+
+.hg-result-card {
+  border-radius: 10px;
+}
+
+/* 判定スタンプ帳 */
+.ad-book {
+  margin: 4px 0 8px;
+  padding: 14px 12px 12px;
+  border: 3px solid var(--g-ink);
+  border-radius: 18px;
+  background: var(--g-card);
+}
+
+.hg-below .ad-book-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 4px 10px;
+  padding: 0;
+  border: 0;
+  font-size: 1rem;
+}
+
+.ad-book-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.ad-stamp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 4px;
+  border: 2px dashed #d9c8b4;
+  border-radius: 50%;
+  color: #c9b8a6;
+  font-weight: 800;
+  font-size: 1.125rem;
+  line-height: 1.15;
+  text-align: center;
+  white-space: pre-line;
+  overflow: hidden;
+}
+
+.ad-stamp.ad-found {
+  border: 3px solid #e0533f;
+  color: #e0533f;
+  font-size: 0.6875rem;
+  transform: rotate(-6deg);
+  box-shadow: inset 0 0 0 2px #fffaf0, inset 0 0 0 3px #e0533f;
+}
+
+.ad-stamp.ad-found:nth-child(3n) {
+  transform: rotate(5deg);
+}
+
+.ad-stamp.ad-new {
+  animation: ad-stamp-in 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) 0.5s both;
+}
+
+@keyframes ad-stamp-in {
+  from {
+    opacity: 0;
+    transform: scale(2) rotate(-20deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ad-stamp.ad-new {
+    animation: none;
+  }
+}
