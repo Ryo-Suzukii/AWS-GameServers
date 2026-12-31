@@ -248,6 +248,19 @@ def main():
                 "[__debugState().shareText, document.getElementById('door-memo-text').textContent, document.querySelector('.is-found').textContent, document.documentElement.lang]"
             )
             ok(word.lower() in text[0].lower() and text[0].endswith("#自動ドア手動") and len(text[1]) > 5 and len(text[2]) > 0, [lang, text])
+        # 幅のせまいスマホでも、大きなボタン 2 つは 1 行に並び、文字がはみ出さない（4 つの言葉で）
+        page.set_viewport_size({"width": 360, "height": 600})
+        for lang in LANGS:
+            page.evaluate("(lang) => { const el = document.getElementById('hg-lang'); el.value = lang; el.dispatchEvent(new Event('change')) }", lang)
+            row = page.evaluate(
+                """(() => { const a = document.getElementById('hg-retry'), b = document.getElementById('hg-share-x'); const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect()
+                return { sameRow: Math.abs(ra.top - rb.top) < 2, fits: a.scrollWidth <= a.clientWidth + 1 && b.scrollWidth <= b.clientWidth + 1, inside: ra.left >= 0 && rb.right <= innerWidth,
+                         book: [...document.querySelectorAll('.door-stamp.is-found')].every((c) => c.scrollWidth <= c.clientWidth + 1) } })()"""
+            )
+            ok(row == {"sameRow": True, "fits": True, "inside": True, "book": True}, [lang, row])
+        page.evaluate("(() => { const el = document.getElementById('hg-lang'); el.value = 'ja'; el.dispatchEvent(new Event('change')) })()")
+        page.set_viewport_size({"width": 390, "height": 760})
+
         # もう 1 日: 2 日目は題名の場面を飛ばして始まる
         page.click("#hg-retry")
         st = page.evaluate("__debugState()")

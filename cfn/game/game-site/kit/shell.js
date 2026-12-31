@@ -233,11 +233,12 @@ HG.shell = (game) => {
   }
 
   // ---- 操作 ----
-  // 結果の画面が出た直後（0.45 秒）のタップは受けない。遊びの最後のタップが、ちょうど下に出てきたボタンを押してしまうのを防ぐ
-  el.result.addEventListener(
+  // 結果の画面が出た直後（0.45 秒）のタップは、ページのどこであっても受けない。
+  // 遊びの最後のタップが、ちょうど下に出てきたボタンやリンクを押してしまうのを防ぐ
+  doc.addEventListener(
     "click",
     (e) => {
-      if (performance.now() - shownAt < 450) {
+      if (screen === "result" && performance.now() - shownAt < 450) {
         e.preventDefault()
         e.stopPropagation()
       }

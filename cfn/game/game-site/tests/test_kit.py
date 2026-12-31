@@ -479,6 +479,18 @@ def main():
         )
         ok(empty is False, "empty slot is shown at first")
         pg.wait_for_function("document.getElementById('ad2').hidden === true", timeout=5000)
+        # 枠が画面に出ていない間（すぐ次を遊び始めた場合）は、広告の有無を決めない。出てきてから確かめる
+        hidden_while_away = pg.evaluate(
+            """(() => { const box = document.createElement('div'); box.id = 'away'; box.style.display = 'none'; document.body.appendChild(box)
+            for (const [id, placement] of [['ad3', 'result'], ['ad4', 'page']]) { const el = document.createElement('div'); el.className = 'hg-ad'; el.dataset.placement = placement; el.id = id; box.appendChild(el); HG.ads.mount(el) }
+            return new Promise((resolve) => setTimeout(() => resolve([document.getElementById('ad3').hidden, document.getElementById('ad4').hidden]), 1200)) })()"""
+        )
+        ok(hidden_while_away == [False, False], hidden_while_away)
+        pg.evaluate("document.getElementById('away').style.display = ''")
+        pg.wait_for_function(
+            "document.getElementById('ad4').hidden === true && document.getElementById('ad3').hidden === false && document.querySelector('#ad3 iframe').style.height === '250px'",
+            timeout=5000,
+        )
         # 用意の無い枠は表示しない
         ok(
             pg.evaluate(

@@ -778,12 +778,18 @@ const HG = (() => {
         fit()
         for (const ms of AD_CHECKS) setTimeout(fit, ms)
       })
-      // 広告のページそのものが読み込めなかった場合（広告を止める機能や通信の失敗）も含めて、何も出ていなければ枠を消す
-      setTimeout(() => {
+      // 広告のページそのものが読み込めなかった場合（広告を止める機能や通信の失敗）も含めて、何も出ていなければ枠を消す。
+      // 枠が画面に出ていない間（すぐ次を遊び始めた場合など）は大きさを測れないので、出ているときに確かめる
+      const decide = () => {
+        if (frame.getClientRects().length === 0) {
+          setTimeout(decide, 2000)
+          return
+        }
         const h = inner()
         if (h >= 10) frame.style.height = `${h}px`
         else el.hidden = true
-      }, 10000)
+      }
+      setTimeout(decide, 10000)
       el.appendChild(frame)
     }
 
