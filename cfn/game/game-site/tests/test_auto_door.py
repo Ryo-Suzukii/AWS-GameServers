@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -224,6 +225,43 @@ def main():
         browser.close()
 
     server.shutdown()
+
+    # ---- 広告を設定したとき: 遊んでいる間は出さず、結果の画面で、押すボタンから 150px 以上離して出す ----
+    work = tmp / "site"
+    shutil.copytree(SITE, work, ignore=shutil.ignore_patterns("dist", "__pycache__", "tests"))
+    site = json.loads((work / "site.json").read_text(encoding="utf-8"))
+    site["ads"].update(
+        {"provider": "custom", "custom_name": "テスト広告", "custom_html": {"result": '<div id="cx" style="width:320px;height:100px;background:#ccc">AD</div>'}}
+    )
+    (work / "site.json").write_text(json.dumps(site, ensure_ascii=False), encoding="utf-8")
+    subprocess.run([sys.executable, "build.py", "--dist", str(tmp / "dist2"), "--only", GAME], cwd=work, check=True, capture_output=True)
+    server = site_serve.start(tmp / "dist2")
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
+        for width, height in [(390, 664), (360, 600)]:
+            ctx = browser.new_context(
+                viewport={"width": width, "height": height}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ja-JP", timezone_id="Asia/Tokyo"
+            )
+            page = ctx.new_page()
+            page.goto(f"{base}/games/{GAME}?autostart=1&bot=novice&fast=1&season=none")
+            page.wait_for_function("typeof window.__debugState === 'function' && __debugState().screen === 'play'")
+            page.wait_for_timeout(1500)
+            ok(page.evaluate("document.querySelectorAll('iframe').length") == 0, "no ad while playing")
+            page.wait_for_function("__debugState().screen === 'result' && __debugState().hasImage", timeout=60000)
+            page.wait_for_function(
+                "(() => { const f = document.querySelector('.hg-ad iframe'); return f && f.contentDocument && f.contentDocument.getElementById('cx') })()"
+            )
+            geo = page.evaluate(
+                """(() => { const top = document.querySelector('.hg-ad').getBoundingClientRect().top
+                const buttons = [...document.querySelectorAll('#hg-result button, #hg-result a')].filter((b) => b.offsetParent)
+                return { gap: top - Math.max(...buttons.map((b) => b.getBoundingClientRect().bottom)), frames: document.querySelectorAll('iframe').length } })()"""
+            )
+            ok(geo["gap"] >= 150 and geo["frames"] == 1, [width, height, geo])
+            ctx.close()
+        browser.close()
+    server.shutdown()
+    shutil.rmtree(tmp, ignore_errors=True)
     print(f"auto-door tests ok ({checks} checks)")
 
 
