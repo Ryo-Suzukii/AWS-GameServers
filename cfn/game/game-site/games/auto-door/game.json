@@ -1,0 +1,23 @@
+{
+  "title": "自動ドア（手動）",
+  "description": "あなたは自動ドアです。ただし手動です。押している間だけ開きます。開けないと、お客さんがガラスにぶつかります。",
+  "langs": [
+    "ja",
+    "en",
+    "zh",
+    "ko"
+  ],
+  "events": [
+    "start",
+    "end",
+    "retry",
+    "share-x",
+    "share-image",
+    "share-copy",
+    "share-save"
+  ],
+  "share": {
+    "hashtag": "自動ドア手動"
+  },
+  "thumbnail": "og.png"
+}

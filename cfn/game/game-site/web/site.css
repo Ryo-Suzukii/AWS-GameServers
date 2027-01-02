@@ -1,0 +1,323 @@
+/* サイト共通のページ（一覧、このサイトについて、プライバシーポリシー、404）の見た目 */
+:root {
+  --paper: #faf6ee;
+  --card: #ffffff;
+  --ink: #1d1b18;
+  --sub: #6b655c;
+  --line: #e4dccf;
+  --accent: #e5472d;
+  --accent-ink: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171614;
+    --card: #211f1c;
+    --ink: #f3efe7;
+    --sub: #a59d91;
+    --line: #37332e;
+    --accent: #ff6a4d;
+    --accent-ink: #1d1b18;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.8;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* ヘッダー */
+.site-header {
+  padding: 22px 0 6px;
+}
+
+.site-header .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Arial Rounded MT Bold", "Noto Sans JP", system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.logo-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.site-nav {
+  display: flex;
+  gap: 16px;
+  font-size: 0.8125rem;
+  color: var(--sub);
+}
+
+.site-nav a {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* 幅の狭い画面では、ロゴと同じ行き先の「ゲーム」を省く */
+@media (max-width: 420px) {
+  .site-nav a:first-child {
+    display: none;
+  }
+}
+
+.site-nav a:hover {
+  text-decoration: underline;
+}
+
+/* トップ */
+.hero {
+  padding: 30px 0 8px;
+}
+
+.hero h1 {
+  margin: 0 0 8px;
+  font-family: "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Arial Rounded MT Bold", "Noto Sans JP", system-ui, sans-serif;
+  font-size: 1.75rem;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  /* 文節の途中で改行しない（対応しているブラウザだけ） */
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+
+.hero p {
+  margin: 0;
+  color: var(--sub);
+}
+
+.games {
+  display: grid;
+  gap: 20px;
+  padding: 26px 0 10px;
+}
+
+@media (min-width: 640px) {
+  .games {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.game-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  overflow: hidden;
+  text-decoration: none;
+  box-shadow: 0 5px 0 var(--ink);
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease;
+}
+
+.game-card:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.game-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1200 / 630;
+  object-fit: cover;
+  border-bottom: 2px solid var(--ink);
+  background: var(--line);
+}
+
+.game-title {
+  padding: 14px 16px 0;
+  font-weight: 800;
+  font-size: 1.1875rem;
+  line-height: 1.4;
+}
+
+.game-description {
+  padding: 4px 16px 0;
+  color: var(--sub);
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+.game-card::after {
+  content: "あそぶ";
+  align-self: flex-start;
+  margin: 12px 16px 16px;
+  padding: 4px 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+  font-size: 0.875rem;
+}
+
+.empty {
+  padding: 30px 0;
+  color: var(--sub);
+}
+
+/* 文章のページ */
+.prose {
+  padding-top: 18px;
+  padding-bottom: 30px;
+}
+
+.prose h1 {
+  margin: 14px 0 6px;
+  font-size: 1.5rem;
+  line-height: 1.4;
+}
+
+.prose h2 {
+  margin: 34px 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--line);
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 10px 0;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.4em;
+}
+
+.prose li {
+  margin: 4px 0;
+}
+
+.prose .note {
+  color: var(--sub);
+  font-size: 0.875rem;
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.prose th,
+.prose td {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  width: 8em;
+  background: var(--card);
+  font-weight: 700;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.button {
+  display: inline-block;
+  padding: 10px 26px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.button:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+/* 広告の枠（有効にするまでは表示しない） */
+.hg-ad {
+  margin: 26px auto;
+  min-height: 100px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.hg-ad::before {
+  content: "広告";
+  display: block;
+  color: var(--sub);
+  font-size: 0.625rem;
+  letter-spacing: 0.1em;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* フッター */
+.site-footer {
+  margin-top: 30px;
+  padding: 22px 0 34px;
+  border-top: 2px solid var(--line);
+  color: var(--sub);
+  font-size: 0.8125rem;
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 8px;
+}
+
+.site-footer p {
+  margin: 0;
+}

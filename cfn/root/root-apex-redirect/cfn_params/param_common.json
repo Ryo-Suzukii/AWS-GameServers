@@ -1,0 +1,13 @@
+{
+  "Exports": {
+    "Profile": "root",
+    "DeployRegion": "us-east-1"
+  },
+  "Parameters": {
+    "Region": "use1",
+    "ParentZoneName": "hayaa.jp",
+    "ParentHostedZoneId": "",
+    "TargetHost": "games.hayaa.jp",
+    "IncludeWww": "false"
+  }
+}

@@ -1,0 +1,208 @@
+/* 自動ドア（手動）: 絵本ふう。あたたかい茶色の線と、パステルの色。
+   部品の名前は door- で始める（ad- で始めると、広告を止める機能に消される） */
+:root {
+  --g-bg: #fff3e0;
+  --g-ink: #5b4034;
+  --g-sub: #8a6f60;
+  --g-card: #fffaf0;
+  --g-line: #efdcc2;
+  --g-accent: #d9523e;
+  --g-accent-ink: #ffffff;
+}
+
+.hg-stage {
+  background: #fff3e0;
+}
+
+/* 題名は左上に小さく置く。画面そのものがゲームなので、じゃまをしない */
+.hg-title {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 1px;
+  padding: calc(var(--hg-top) + 7px) 14px 0;
+  text-align: left;
+}
+
+.hg-title-name {
+  max-width: calc(100% - 150px);
+  font-size: 1.3125rem;
+  line-height: 1.25;
+  color: var(--g-ink);
+}
+
+.hg-title-pitch {
+  max-width: calc(100% - 150px);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+html:lang(en) .hg-title {
+  padding-top: calc(var(--hg-top) + 4px);
+}
+
+html:lang(en) .hg-title-name {
+  max-width: calc(100% - 160px);
+  font-size: 0.9375rem;
+  line-height: 1.15;
+}
+
+html:lang(en) .hg-title-pitch {
+  max-width: none;
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+
+/* 「あそびかた」へのリンク。題名の画面は指でスクロールできないので、下に続く説明へ行く道を、画面の左下（カウンターの手前）に置く */
+.door-how {
+  position: relative;
+  align-self: flex-start;
+  margin-top: auto;
+  margin-bottom: calc(var(--hg-bottom) + 12px);
+  padding: 7px 14px;
+  border: 2px solid var(--g-ink);
+  border-radius: 999px;
+  background: var(--g-card);
+  color: var(--g-ink);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+/* 見た目は小さいままで、押せる範囲だけを広げる */
+.door-how::after {
+  content: "";
+  position: absolute;
+  inset: -10px -6px -8px -10px;
+}
+
+.hg-tool,
+.hg-lang {
+  border-color: var(--g-ink);
+  background: var(--g-card);
+}
+
+.hg-result-card {
+  border-radius: 10px;
+}
+
+/* 判定スタンプ帳 */
+.door-book {
+  margin: 4px 0 8px;
+  padding: 14px 12px 12px;
+  border: 3px solid var(--g-ink);
+  border-radius: 18px;
+  background: var(--g-card);
+}
+
+.hg-below .door-book-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 4px 10px;
+  padding: 0;
+  border: 0;
+  font-size: 1rem;
+}
+
+.door-book-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.door-stamp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 4px;
+  border: 2px dashed #d9c8b4;
+  border-radius: 50%;
+  color: #c9b8a6;
+  font-weight: 800;
+  font-size: 1.125rem;
+  line-height: 1.15;
+  text-align: center;
+  white-space: pre-line;
+  overflow: hidden;
+}
+
+.door-stamp.is-found {
+  border: 3px solid #e0533f;
+  color: #e0533f;
+  font-size: 0.6875rem;
+  transform: rotate(-6deg);
+  box-shadow: inset 0 0 0 2px #fffaf0, inset 0 0 0 3px #e0533f;
+}
+
+/* 英語は 1 語が長いので、丸の中に収まるように小さくする */
+html:lang(en) .door-stamp.is-found {
+  font-size: min(0.5625rem, 2.3vw);
+  letter-spacing: -0.01em;
+}
+
+.door-stamp.is-found:nth-child(3n) {
+  transform: rotate(5deg);
+}
+
+.door-stamp.is-new {
+  animation: door-stamp-in 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) 0.5s both;
+}
+
+@keyframes door-stamp-in {
+  from {
+    opacity: 0;
+    transform: scale(2) rotate(-20deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door-stamp.is-new {
+    animation: none;
+  }
+}
+
+/* 店長メモ: 結果の下に出す、付箋のような 1 行 */
+.door-memo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0 0 18px;
+  padding: 11px 14px;
+  border: 2px solid var(--g-ink);
+  border-radius: 14px;
+  background: #fff6c9;
+  color: var(--g-ink);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  transform: rotate(-0.6deg);
+}
+
+.door-memo[hidden] {
+  display: none;
+}
+
+.door-memo b {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--g-accent);
+}
+
+
+/* 幅のとてもせまい画面（320px など）: 題名とひとことを小さくして、店の看板の上にかぶらないようにする */
+@media (max-width: 340px) {
+  .hg-title-name {
+    font-size: 1.0625rem;
+  }
+
+  .hg-title-pitch {
+    max-width: calc(100% - 150px);
+    overflow: hidden;
+    font-size: 0.6875rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

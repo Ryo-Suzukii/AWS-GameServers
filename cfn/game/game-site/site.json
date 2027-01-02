@@ -1,0 +1,18 @@
+{
+  "name": "hayaa games",
+  "tagline": "ブラウザですぐ遊べる、ひまつぶしゲーム",
+  "description": "インストールも登録もいりません。スマホでもパソコンでも、開いてすぐ遊べる無料のブラウザゲームを公開しています。",
+  "operator": "",
+  "contact_url": "",
+  "contact_label": "",
+  "policy_updated": "2026年12月31日",
+  "ads": {
+    "provider": "none",
+    "adsense_client": "",
+    "adsense_slots": {},
+    "custom_name": "",
+    "custom_policy_url": "",
+    "custom_html": {},
+    "ads_txt": []
+  }
+}

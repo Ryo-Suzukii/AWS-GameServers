@@ -1,0 +1,134 @@
+/* ゲームのページの土台。見た目はゲームごとの CSS で決め、ここは「どの端末でも崩れない」ための決まりだけを置く。
+   文字の大きさは rem、箱の大きさは px・%・--app-w / --app-h で書くこと
+   （アプリ内ブラウザが文字だけを拡大したとき、kit.js が rem を縮めて打ち消すため）。 */
+html {
+  -webkit-text-size-adjust: 100% !important;
+  text-size-adjust: 100% !important;
+  /* 指での拡大（ピンチ、2 回タップ）は止め、スクロールだけを通す。拡大したまま遊び始めると、遊ぶ場面が画面からはみ出して戻せなくなるため
+     （viewport の user-scalable=no を無視するブラウザでも効く） */
+  touch-action: pan-x pan-y;
+  /* 画面の端の余白。ノッチやホームバーを避けるのに使う（iPhone の X アプリの中では kit.js が上書きする） */
+  --hg-top: env(safe-area-inset-top, 0px);
+  --hg-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  line-height: 1.6;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+
+a {
+  touch-action: manipulation;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* 遊ぶ画面。スマホでは画面いっぱい、パソコンではスマホ大の縦長の枠にする。
+   高さは kit.js が実測した --app-h を使う（100vh はアプリ内ブラウザで実際の表示範囲とずれることがある）。 */
+.hg-stage {
+  position: relative;
+  width: 100%;
+  max-width: 500px;
+  height: var(--app-h, 100vh);
+  max-height: 960px;
+  margin: 0 auto;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@supports (height: 100dvh) {
+  .hg-stage {
+    height: var(--app-h, 100dvh);
+  }
+}
+
+.hg-stage canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 遊んでいる間はページごと固定して、スクロールや引っ張って更新が起きないようにする */
+body.hg-playing {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* 広告の枠。有効にするまでは kit.js が hidden にする。押すボタンの近くには置かないこと */
+.hg-ad {
+  width: 100%;
+  min-height: 100px;
+  margin: 0 auto;
+  text-align: center;
+  overflow: hidden;
+}
+
+.hg-ad::before {
+  content: "広告";
+  display: block;
+  font-size: 0.625rem;
+  line-height: 1.6;
+  opacity: 0.55;
+  letter-spacing: 0.1em;
+}
+
+html:lang(en) .hg-ad::before {
+  content: "Ad";
+}
+
+html:lang(zh-Hant) .hg-ad::before {
+  content: "廣告";
+}
+
+html:lang(ko) .hg-ad::before {
+  content: "광고";
+}
+
+/* 言葉に合わせた書体（日本語の書体のまま繁体字やハングルを出すと、字形がまざって見える） */
+html:lang(zh-Hant) body {
+  font-family: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+html:lang(ko) body {
+  font-family: "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
+/* 読み上げにだけ伝える文 */
+.hg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

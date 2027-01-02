@@ -74,9 +74,71 @@ function deploy() {
         --tags "$_TAGS"
 }
 
+# 静的サイト（cfn/game/game-site）のファイルを S3 にアップロードし、CloudFront の保持分を消す。
+# $1: アップロードするディレクトリ（その中身がサイトのルートになる）。
+# assets/ という名前のディレクトリ以下は、ファイル名に内容のハッシュが入っている前提で 1 年保持させ、
+# それ以外（HTML など）は 5 分だけ保持させる。ディレクトリに無くなったファイルはバケットからも消す。
+function publish_site() {
+    local _DIR=$1
+    if [ ! -f "$_DIR"/index.html ]; then
+        echo no such file: "$_DIR"/index.html
+        exit 1
+    fi
+
+    local _STACK="${EnvironmentName:?}"-"${AppName:?}"
+    local _BUCKET
+    _BUCKET=$(get_stack_output "$_STACK" BucketName) || exit 1
+    local _DISTRIBUTION
+    _DISTRIBUTION=$(get_stack_output "$_STACK" DistributionId) || exit 1
+
+    aws s3 sync "$_DIR" s3://"$_BUCKET" \
+        --delete \
+        --exclude "*" \
+        --include "assets/*" \
+        --include "*/assets/*" \
+        --cache-control "public, max-age=31536000, immutable" \
+        --region "${DeployRegion:?}" \
+        --profile "${Profile:?}" \
+        --only-show-errors || exit 1
+
+    aws s3 sync "$_DIR" s3://"$_BUCKET" \
+        --delete \
+        --exclude "assets/*" \
+        --exclude "*/assets/*" \
+        --exclude ".hg-dist" \
+        --cache-control "public, max-age=300" \
+        --region "${DeployRegion:?}" \
+        --profile "${Profile:?}" \
+        --only-show-errors || exit 1
+
+    aws cloudfront create-invalidation \
+        --distribution-id "$_DISTRIBUTION" \
+        --paths "/*" \
+        --profile "${Profile:?}" \
+        --query Invalidation.Id \
+        --output text || exit 1
+
+    echo published "$_DIR" to s3://"$_BUCKET"
+}
+
 ####################################################################################################
 # Utility
 ####################################################################################################
+function get_stack_output() {
+    local _VALUE
+    _VALUE=$(aws cloudformation describe-stacks \
+        --stack-name "$1" \
+        --region "${DeployRegion:?}" \
+        --profile "${Profile:?}" \
+        --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" \
+        --output text)
+    if [ -z "$_VALUE" ] || [ "$_VALUE" == None ]; then
+        echo "$1" has no output "$2". >&2
+        return 1
+    fi
+    echo "$_VALUE"
+}
+
 function get_cfn_export() {
     local _EXPORT
     _EXPORT=$(aws cloudformation list-exports \

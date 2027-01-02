@@ -1,0 +1,11 @@
+<footer class="site-footer">
+  <div class="wrap">
+    <nav aria-label="サイトの情報">
+      <a href="/">ゲームの一覧</a>
+      <a href="/about">このサイトについて</a>
+      <a href="/privacy">プライバシーポリシー</a>
+      {{#if site.contact_url}}<a href="{{site.contact_url}}" rel="noopener">{{site.contact_label}}</a>{{/if}}
+    </nav>
+    <p>&copy; {{site.year}} {{site.name}}</p>
+  </div>
+</footer>

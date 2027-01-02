@@ -116,8 +116,8 @@ cd /path/to/cfn/game/game-terraria
 ## 自動デプロイ（GitHub Actions）
 
 main ブランチにマージされると [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) が games アカウントに
-`game-network` → `game-dns` → `game-*`（ゲームサーバー全て）の順にデプロイする。変更の無いスタックはスキップされる。
-root アカウントの `root-dns-delegation` と `infra-github` は対象外で、変更時は手動でデプロイする。
+`game-network` → `game-dns` → `game-*`（ゲームサーバー、コンソール、ゲームのサイト）の順にデプロイする。変更の無いスタックはスキップされる。
+root アカウントのスタック（`root-dns-delegation` / `root-apex-redirect`）と `infra-github` は対象外で、変更時は手動でデプロイする。
 
 初回のみ、以下を手動で行う。
 

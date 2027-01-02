@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<head>
+{{> head}}
+<title>このサイトについて | {{site.name}}</title>
+<meta name="description" content="{{site.name}} の紹介、遊ぶときの環境、動画配信や記事での紹介について。">
+<link rel="canonical" href="{{site.url}}/about">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+{{> header}}
+<main class="wrap prose">
+  <h1>このサイトについて</h1>
+  <p>{{site.name}} は、ブラウザですぐ遊べる小さなゲームを公開している個人運営のサイトです。{{site.description}}</p>
+
+  <h2>遊ぶときの環境</h2>
+  <ul>
+    <li>iPhone の Safari、Android の Chrome、パソコンの Chrome / Safari / Edge / Firefox の新しい版で遊べるように作っています。</li>
+    <li>X や LINE などのアプリの中で開いたときに、画像の保存や共有がうまくいかないことがあります。そのときは、アプリのメニューから「ブラウザで開く」を選んでください。</li>
+    <li>音は、端末の消音（マナーモード）に従います。ゲームの中のボタンでも消せます。</li>
+    <li>記録や設定は、お使いの端末のブラウザの中に保存します。ブラウザのデータを消すと、記録も消えます。</li>
+  </ul>
+
+  <h2>動画配信・記事での紹介について</h2>
+  <p>このサイトのゲームは、実況、動画配信、記事、SNS での紹介に自由にお使いいただけます。事前の連絡はいりません。収益化している配信でもかまいません。紹介するときに、ゲームのページの URL を添えていただけるとうれしいです。</p>
+  <p>ゲームそのものを別のサイトに転載したり、名前や見た目を変えて公開したりすることはご遠慮ください。公式のページは <a href="{{site.url}}/">{{site.domain}}</a> だけです。</p>
+
+  <h2>広告について</h2>
+  {{#if site.ads.enabled}}
+  <p>このサイトは、運営の費用をまかなうために広告を掲載しています。広告は、ゲームを始める前の画面、結果の画面、説明のページに表示し、遊んでいる最中の画面には表示しません。ゲームの中で課金が必要になることはありません。</p>
+  {{/if}}
+  {{#unless site.ads.enabled}}
+  <p>現在、広告は掲載していません。今後、運営の費用をまかなうために、ゲームを始める前の画面、結果の画面、説明のページに広告を掲載することがあります。遊んでいる最中の画面に表示することや、ゲームの中で課金が必要になることはありません。</p>
+  {{/unless}}
+
+  <h2>免責事項</h2>
+  <p>このサイトのゲームは娯楽を目的としたものです。ゲームの中の診断、称号、数値などは遊びのための演出で、実際の能力や健康状態などを示すものではありません。このサイトの利用によって生じた損害について、運営者は責任を負いません。内容は予告なく変更、終了することがあります。</p>
+
+  <h2>運営者</h2>
+  <div class="table-scroll">
+  <table>
+    <tr><th>サイト名</th><td>{{site.name}}</td></tr>
+    {{#if site.operator}}<tr><th>運営者</th><td>{{site.operator}}</td></tr>{{/if}}
+    <tr><th>URL</th><td><a href="{{site.url}}/">{{site.url}}/</a></td></tr>
+    {{#if site.contact_url}}<tr><th>連絡先</th><td><a href="{{site.contact_url}}" rel="noopener">{{site.contact_label}}</a></td></tr>{{/if}}
+  </table>
+  </div>
+  {{#if site.contact_url}}<p class="note">不具合の報告やご意見は、上の連絡先までお寄せください。</p>{{/if}}
+</main>
+{{> footer}}
+</body>
+</html>
